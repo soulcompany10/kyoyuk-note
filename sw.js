@@ -1,5 +1,5 @@
 /* 교육노트 서비스 워커 — 앱 껍데기 오프라인 캐시 */
-var CACHE = 'kyoyuk-note-v1';
+var CACHE = 'kyoyuk-note-v2';
 var ASSETS = [
   './',
   './index.html',
