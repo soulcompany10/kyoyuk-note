@@ -761,7 +761,6 @@ h1 {
   box-shadow: 0 -18px 50px rgba(13, 18, 35, .24);
   transform: translateY(101%);
   transition: transform .3s cubic-bezier(.22, .9, .28, 1);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .sheet.open { transform: translateY(0); }
 
@@ -812,7 +811,7 @@ h1 {
 
 .sheet-foot {
   flex: 0 0 auto;
-  padding: 12px 20px 18px;
+  padding: 12px 20px calc(22px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--line);
   background: #fff;
 }

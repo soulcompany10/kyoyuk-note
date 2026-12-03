@@ -833,7 +833,6 @@
     var file = input.files && input.files[0];
     input.value = '';
     if (!file || !sheetData) return;
-    toast('사진을 불러오는 중…');
     shrink(file).then(function (dataUrl) {
       if (!sheetData) return;
       syncFields();
