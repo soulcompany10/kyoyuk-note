@@ -93,11 +93,11 @@ img { display: block; max-width: 100%; }
 
 .topbar {
   flex: 0 0 auto;
-  height: 58px;
+  height: 62px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px 0 18px;
+  padding: 4px 20px 0;
   background: rgba(255, 255, 255, .88);
   backdrop-filter: saturate(180%) blur(14px);
   -webkit-backdrop-filter: saturate(180%) blur(14px);
@@ -1098,5 +1098,5 @@ textarea:focus { border-color: #B9C7FF; background: #fff; }
     box-shadow: none;
   }
   .sheet { border-radius: 24px 24px 0 0; }
-  .topbar { padding-top: env(safe-area-inset-top, 0px); height: calc(58px + env(safe-area-inset-top, 0px)); }
+  .topbar { padding: env(safe-area-inset-top, 0px) 16px 0; height: calc(60px + env(safe-area-inset-top, 0px)); }
 }
