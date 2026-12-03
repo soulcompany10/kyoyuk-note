@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>교육노트 — 숙제 제출·검사</title>
+<meta name="description" content="학생은 숙제 사진을 올리고, 선생님은 한 화면에서 제출 현황을 확인하고 검사 도장을 찍는 숙제 관리 앱.">
+<meta name="theme-color" content="#2F55F0">
+<meta name="color-scheme" content="light">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/favicon.png" sizes="64x64">
+<link rel="icon" href="icons/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="교육노트">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="stage">
+  <div class="phone" id="phone">
+
+    <div class="app" id="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <rect x="4" y="3" width="16" height="18" rx="4" fill="#fff" opacity=".95"/>
+              <path d="M8 8h8M8 12h6" stroke="#3C5EFF" stroke-width="2" stroke-linecap="round"/>
+              <path d="M9 16.4l2 2 4-4.2" stroke="#11B981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="brand-name">교육노트</span>
+        </div>
+        <button class="role-btn" id="roleBtn" type="button"></button>
+      </header>
+
+      <main class="screen" id="screen" tabindex="-1"></main>
+    </div>
+
+    <div class="backdrop" id="backdrop" hidden></div>
+    <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden></div>
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <input type="file" id="fileCamera" accept="image/*" capture="environment" hidden>
+    <input type="file" id="fileAlbum" accept="image/*" hidden>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
