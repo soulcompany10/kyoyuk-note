@@ -49,6 +49,8 @@ body {
     #EEF1F8;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 button, input, textarea, select { font: inherit; color: inherit; }
