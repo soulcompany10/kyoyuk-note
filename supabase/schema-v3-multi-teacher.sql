@@ -120,9 +120,10 @@ revoke all on function public.auth_teacher(text, text) from public;
 revoke all on function public.norm_teacher_code(text) from public;
 
 -- 새 선생님 코드 6자리 (혼동하기 쉬운 0/O/1/I/L 제외)
+--   pgcrypto 는 Supabase 에서 extensions 스키마에 있으므로 search_path 에 함께 넣는다.
 create or replace function public.new_teacher_code()
 returns text
-language sql volatile security definer set search_path = public as $$
+language sql volatile security definer set search_path = public, extensions as $$
   with c as (
     select array['A','B','C','D','E','F','G','H','J','K','M','N',
                  'P','Q','R','S','T','U','V','W','X','Y','Z',
