@@ -193,6 +193,13 @@
       render();
     }).catch(function (e) {
       if (e.message === 'pin') { render(); toast('선생님 PIN 이 바뀌었어요. 다시 입력해 주세요.'); return; }
+      if (e.message === 'not_found' && S.role === 'student') {
+        S.me = null; S.data = null;
+        savePrefs();
+        loadRoster();
+        toast('선생님이 학생 정보를 바꿨어요. 이름을 다시 선택해 주세요.');
+        return;
+      }
       S.error = e.message;
       render();
     });
