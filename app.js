@@ -18,8 +18,10 @@
   var SUBJECTS = ['국어', '문학', '독서', '화법과 작문', '영어', '수학', '과학', '사회', '한국사', '기타'];
   var AV = ['#2F55F0', '#7C4DFF', '#0E9F6E', '#E2860B', '#E2557B', '#0EA5C6', '#8B5CF6', '#EF6C3B'];
 
-  var LS = 'kyoyuk-note:v3';
-  var LS_PIN = 'kyoyuk-note:pin';
+  var LS = 'kyoyuk-note:v4';          // 탭 공통: 반·탭 기억
+  var SS_ROLE = 'kyoyuk-note:role';    // 탭마다 따로: 역할
+  var SS_ME = 'kyoyuk-note:me';        // 탭마다 따로: 선택한 학생
+  var SS_PIN = 'kyoyuk-note:pin';      // 탭마다 따로: 선생님 PIN
 
   var S = {
     role: null,          // teacher | student | parent
@@ -171,7 +173,7 @@
     var p;
     if (S.role === 'teacher') {
       p = rpc('teacher_data', { p_pin: S.pin }).then(function (d) {
-        if (!d || d.ok !== true) { S.pin = null; sessionStorage.removeItem(LS_PIN); throw new Error('pin'); }
+        if (!d || d.ok !== true) { S.pin = null; sessionStorage.removeItem(SS_PIN); throw new Error('pin'); }
         S.data = d;
       });
     } else if (S.role === 'student') {
@@ -971,7 +973,9 @@
 
   function savePrefs() {
     try {
-      localStorage.setItem(LS, JSON.stringify({ role: S.role, me: S.me, cls: S.cls, tab: S.tab }));
+      localStorage.setItem(LS, JSON.stringify({ cls: S.cls, tab: S.tab }));
+      sessionStorage.setItem(SS_ROLE, S.role || '');
+      sessionStorage.setItem(SS_ME, S.me || '');
     } catch (e) { /* 저장 못 해도 동작 */ }
   }
 
@@ -979,7 +983,7 @@
     rpc('teacher_pin_ok', { p_pin: pin }).then(function (d) {
       if (!d || d.ok !== true) { toast('PIN 이 맞지 않아요.'); return; }
       S.pin = pin;
-      try { sessionStorage.setItem(LS_PIN, pin); } catch (e) {}
+      try { sessionStorage.setItem(SS_PIN, pin); } catch (e) {}
       S.role = 'teacher';
       savePrefs();
       startRealtime();
@@ -1152,7 +1156,7 @@
     rpc('teacher_set_pin', { p_pin: S.pin, p_new_pin: np.trim() }).then(function (d) {
       if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
       S.pin = np.trim();
-      try { sessionStorage.setItem(LS_PIN, S.pin); } catch (e) {}
+      try { sessionStorage.setItem(SS_PIN, S.pin); } catch (e) {}
       closeSheet();
       toast('PIN 을 바꿨어요.');
     }).catch(function (e) { toast('변경 실패: ' + (e.message || '')); });
@@ -1178,7 +1182,7 @@
   els.roleBtn.addEventListener('click', function () {
     if (S.role === 'teacher' || S.role === 'parent') {
       S.role = null; S.data = null; S.pin = null;
-      try { sessionStorage.removeItem(LS_PIN); } catch (e) {}
+      try { sessionStorage.removeItem(SS_PIN); } catch (e) {}
       savePrefs(); render();
     } else if (S.role === 'student') {
       S.role = null; S.me = null; S.data = null;
@@ -1393,7 +1397,17 @@
     var pcode = qs.get('parent');
     var prefs = {};
     try { prefs = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) {}
-    try { S.pin = sessionStorage.getItem(LS_PIN) || null; } catch (e) {}
+    try {
+      S.pin = sessionStorage.getItem(SS_PIN) || null;
+      S.cls = prefs.cls || null;
+      S.tab = prefs.tab || 'homework';
+      var savedRole = sessionStorage.getItem(SS_ROLE) || '';
+      var savedMe = sessionStorage.getItem(SS_ME) || null;
+      if (savedRole && ['teacher', 'student', 'parent'].indexOf(savedRole) >= 0) {
+        S.role = savedRole;
+        S.me = savedRole === 'student' ? savedMe : null;
+      }
+    } catch (e) {}
 
     if (pcode) {
       S.role = 'parent';
@@ -1401,13 +1415,6 @@
       render();
       enterParent(S.parentCode);
       return;
-    }
-
-    if (prefs.role && ['teacher', 'student', 'parent'].indexOf(prefs.role) >= 0) {
-      S.role = prefs.role;
-      S.me = prefs.me || null;
-      S.cls = prefs.cls || null;
-      S.tab = prefs.tab || 'homework';
     }
 
     render();

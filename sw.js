@@ -1,12 +1,12 @@
 /* 교육노트 서비스 워커 — 앱 껍데기 오프라인 캐시
    HTML/JS/CSS 는 네트워크 우선(배포 즉시 반영), 나머지는 캐시 우선 */
-var CACHE = 'kyoyuk-note-v9';
+var CACHE = 'kyoyuk-note-v10';
 var ASSETS = [
   './',
   './index.html',
-  './styles.css?v=9',
-  './app.js?v=9',
-  './vendor/supabase.js?v=9',
+  './styles.css?v=10',
+  './app.js?v=10',
+  './vendor/supabase.js?v=10',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
