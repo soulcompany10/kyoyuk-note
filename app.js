@@ -18,14 +18,22 @@
   var SUBJECTS = ['국어', '문학', '독서', '화법과 작문', '영어', '수학', '과학', '사회', '한국사', '기타'];
   var AV = ['#2F55F0', '#7C4DFF', '#0E9F6E', '#E2860B', '#E2557B', '#0EA5C6', '#8B5CF6', '#EF6C3B'];
 
-  var LS = 'kyoyuk-note:v4';          // 탭 공통: 반·탭 기억
-  var SS_ROLE = 'kyoyuk-note:role';    // 탭마다 따로: 역할
-  var SS_ME = 'kyoyuk-note:me';        // 탭마다 따로: 선택한 학생
-  var SS_PIN = 'kyoyuk-note:pin';      // 탭마다 따로: 선생님 PIN
+  var LS = 'kyoyuk-note:v5';               // 탭 공통: 반·탭 기억
+  var SS_ROLE = 'kyoyuk-note:role';         // 탭마다 따로: 역할
+  var SS_ME = 'kyoyuk-note:me';             // 탭마다 따로: 선택한 학생
+  var SS_PIN = 'kyoyuk-note:pin';           // 탭마다 따로: 선생님 PIN
+  var SS_TCODE = 'kyoyuk-note:tcode';       // 탭마다 따로: 로그인한 선생님 코드
+  var LS_TCODE = 'kyoyuk-note:lastTeacherCode';   // 기기 기억: 마지막 선생님 코드
+  var LS_SCODE = 'kyoyuk-note:studentTeacherCode';  // 기기 기억: 학생이 입력한 선생님 코드
 
   var S = {
     role: null,          // teacher | student | parent
+    screen: 'login',     // teacher 화면: login | signup
+    tCode: null,         // 로그인한 선생님 코드 (예: DAHYEON)
+    tInfo: null,         // { teacher_code, name, subject }
     pin: null,
+    stCode: null,        // 학생이 쓰는 선생님 코드
+    newTeacher: null,    // 방금 만든 코드 (환영 카드)
     me: null,            // student id
     parentCode: null,
     tab: 'homework',     // teacher tab: homework | scores | manage
@@ -165,16 +173,21 @@
     });
   }
 
+  function normCode(v) {
+    return String(v == null ? '' : v).replace(/\s+/g, '').toUpperCase();
+  }
+
   function refresh() {
-    if (S.role === 'teacher' && !S.pin) return Promise.resolve();
+    if (S.role === 'teacher' && (!S.pin || !S.tCode)) return Promise.resolve();
     if (S.role === 'student' && !S.me) return Promise.resolve();
     if (S.role === 'parent' && !S.parentCode) return Promise.resolve();
 
     var p;
     if (S.role === 'teacher') {
-      p = rpc('teacher_data', { p_pin: S.pin }).then(function (d) {
+      p = rpc('teacher_data', { p_code: S.tCode, p_pin: S.pin }).then(function (d) {
         if (!d || d.ok !== true) { S.pin = null; sessionStorage.removeItem(SS_PIN); throw new Error('pin'); }
         S.data = d;
+        S.tInfo = d.teacher;
       });
     } else if (S.role === 'student') {
       p = rpc('student_board', { p_student: S.me }).then(function (d) {
@@ -192,7 +205,7 @@
       S.updatedAt = new Date();
       render();
     }).catch(function (e) {
-      if (e.message === 'pin') { render(); toast('선생님 PIN 이 바뀌었어요. 다시 입력해 주세요.'); return; }
+      if (e.message === 'pin') { render(); toast('선생님 코드나 PIN 이 바뀌었어요. 다시 입력해 주세요.'); return; }
       if (e.message === 'not_found' && S.role === 'student') {
         S.me = null; S.data = null;
         savePrefs();
@@ -211,8 +224,19 @@
   }
 
   function loadRoster() {
-    return rpc('student_roster').then(function (d) { S.roster = d || []; render(); })
-      .catch(function () { S.roster = []; render(); });
+    if (!S.stCode) { S.roster = null; render(); return Promise.resolve(); }
+    return rpc('student_roster', { p_code: S.stCode }).then(function (d) {
+      if (!d || d.ok !== true) {
+        S.stCode = null; S.roster = null;
+        try { localStorage.removeItem(LS_SCODE); } catch (e) {}
+        toast('선생님 코드를 확인해 주세요.');
+        render();
+        return;
+      }
+      S.tInfo = d.teacher;
+      S.roster = d.students || [];
+      render();
+    }).catch(function () { S.roster = []; render(); });
   }
 
   var retryCount = 0;
@@ -282,13 +306,16 @@
     });
   }
 
-  function uploadPhoto(blob, sid, aid) {
-    var path = sid + '/' + aid + '-' + Date.now() + '.jpg';
+  function uploadBlob(blob, path) {
     return sb.storage.from(CFG.bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' })
       .then(function (res) {
         if (res.error) throw res.error;
         return sb.storage.from(CFG.bucket).getPublicUrl(path).data.publicUrl;
       });
+  }
+
+  function uploadPhoto(blob, sid, aid) {
+    return uploadBlob(blob, sid + '/' + aid + '-' + Date.now() + '.jpg');
   }
 
   /* ---------------------------------------------------------------- 렌더 */
@@ -304,7 +331,7 @@
     } else if (S.role === 'teacher') {
       els.roleBtn.hidden = false;
       els.roleBtn.textContent = '나가기';
-      html = S.pin ? teacherHTML() : pinHTML();
+      html = S.pin && S.tCode ? teacherHTML() : (S.screen === 'signup' ? teacherSignupHTML() : teacherAuthHTML());
     } else if (S.role === 'student') {
       els.roleBtn.hidden = false;
       els.roleBtn.textContent = '학생 바꾸기';
@@ -333,21 +360,66 @@
       '<button class="btn btn-ghost btn-lg" data-action="role" data-role="teacher">선생님으로 시작</button>' +
       '<button class="btn btn-ghost btn-lg" data-action="role" data-role="parent">학부모로 시작 <span class="muted-sm">(자녀 코드)</span></button>' +
       '</div>' +
-      '<p class="gate-note">실시간 저장 · Supabase</p>' +
+      '<p class="gate-note">학생은 선생님 코드로, 선생님은 자기 코드 + PIN 으로 들어옵니다.<br>실시간 저장 · Supabase</p>' +
       '</section>';
   }
 
-  function pinHTML() {
+  function lastTeacherCode() {
+    try { return localStorage.getItem(LS_TCODE) || ''; } catch (e) { return ''; }
+  }
+
+  /* ---------- 선생님 로그인 / 새 코드 ---------- */
+
+  function teacherAuthHTML() {
     return '' +
       '<section class="gate">' +
       '<div class="gate-mark">' + markSVG(46) + '</div>' +
-      '<h1 class="gate-title">선생님 화면</h1>' +
-      '<p class="gate-sub">PIN 을 입력해 주세요.</p>' +
-      '<form class="pin-box" data-form="pin">' +
-      '<input type="password" inputmode="numeric" autocomplete="off" id="pinInput" placeholder="••••" maxlength="12" aria-label="선생님 PIN">' +
+      '<h1 class="gate-title">선생님 로그인</h1>' +
+      '<p class="gate-sub">선생님 코드와 PIN 을 입력해 주세요.</p>' +
+      '<form class="pin-box" data-form="teacher">' +
+      '<input type="text" class="code-input" id="tCodeInput" placeholder="선생님 코드" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="선생님 코드" value="' + esc(S.tCode || lastTeacherCode()) + '">' +
+      '<input type="password" inputmode="numeric" autocomplete="off" id="pinInput" placeholder="PIN" maxlength="24" aria-label="선생님 PIN">' +
       '<button class="btn btn-primary btn-block" type="submit">들어가기</button>' +
       '</form>' +
-      '<p class="gate-note">처음 PIN 은 1234 입니다.</p>' +
+      '<button class="link-btn" data-action="go-signup">처음이신가요? <b>새 선생님 무료 코드 만들기</b></button>' +
+      '<p class="gate-note">코드마다 학생·과제·점수가 따로 보관됩니다.<br>다른 선생님의 기록은 보이지 않아요.</p>' +
+      '</section>';
+  }
+
+  function teacherSignupHTML() {
+    return '' +
+      '<div class="hero">' +
+      '<p class="eyebrow">무료 · 1분</p>' +
+      '<div class="hero-row"><h1>새 선생님 코드 만들기</h1></div>' +
+      '<p class="hero-note">코드가 만들어지자마자 학생에게 보낼 초대 링크가 나옵니다.</p>' +
+      '</div>' +
+      '<form class="form-grid" data-form="signup">' +
+      '<label class="field"><span>선생님 이름</span>' +
+      '<input id="suName" placeholder="예: 김선생" maxlength="40" autocomplete="name"></label>' +
+      '<label class="field"><span>대표 과목</span>' +
+      '<input id="suSubject" list="suSubjList" value="국어" placeholder="예: 수학">' +
+      '<datalist id="suSubjList">' + SUBJECTS.map(function (s) { return '<option value="' + esc(s) + '">'; }).join('') + '</datalist></label>' +
+      '<label class="field"><span>PIN <em>(4자 이상 · 나중에 변경 가능)</em></span>' +
+      '<input id="suPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••" maxlength="24"></label>' +
+      '<button class="btn btn-primary btn-block" type="submit">무료 코드 발급</button>' +
+      '<button class="btn btn-ghost btn-block" type="button" data-action="go-login">로그인으로 돌아가기</button>' +
+      '</form>' +
+      '<p class="hint">이름·과목·PIN 만 넣으면 바로 쓸 수 있습니다. 학생과 학부모는 선생님 코드를 몰라도 링크로 들어옵니다.</p>';
+  }
+
+  /* ---------- 학생: 선생님 코드 입력 ---------- */
+
+  function studentCodeHTML() {
+    return '' +
+      '<section class="gate">' +
+      '<div class="gate-mark">' + markSVG(46) + '</div>' +
+      '<h1 class="gate-title">선생님 코드 입력</h1>' +
+      '<p class="gate-sub">선생님께 받은 코드를 넣으면<br>그 선생님의 반·숙제만 보입니다.</p>' +
+      '<form class="pin-box" data-form="stcode">' +
+      '<input type="text" class="code-input" id="stCodeInput" placeholder="예: DAHYEON" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="선생님 코드">' +
+      '<button class="btn btn-primary btn-block" type="submit">들어가기</button>' +
+      '</form>' +
+      '<p class="gate-note">한 번 넣으면 이 폰에 기억됩니다.<br>선생님이 보낸 링크(<b>?t=코드</b>)로 들어오면 자동으로 채워집니다.</p>' +
       '</section>';
   }
 
@@ -357,20 +429,24 @@
     var d = S.data;
     if (!d) return loadingHTML('선생님 데이터를 불러오는 중…');
 
-    var classes = unique(d.students.map(function (s) { return s.class_name; }));
+    var classes = teacherClasses(d);
     if (!S.cls || classes.indexOf(S.cls) < 0) S.cls = classes[0] || '';
 
     var tabs = [
       ['homework', '숙제 검사'],
       ['scores', '시험 점수'],
-      ['manage', '과제·학생 관리']
+      ['notices', '반 공지'],
+      ['manage', '관리']
     ];
 
     return '' +
+      welcomeCardHTML() +
       '<div class="hero">' +
-      '<p class="eyebrow">' + esc(fmtDate(new Date())) + ' · 선생님</p>' +
+      '<p class="eyebrow">' + esc(fmtDate(new Date())) + ' · ' + esc(d.teacher.name) + ' 선생님 · ' + esc(d.teacher.subject) + '</p>' +
       '<div class="hero-row"><h1>숙제 검사</h1>' +
-      '<button class="who" data-action="change-pin">PIN 변경</button></div>' +
+      '<span class="hero-btns">' +
+      '<button class="who" data-action="open-invite">코드·초대</button>' +
+      '<button class="who" data-action="change-pin">PIN</button></span></div>' +
       '</div>' +
       '<div class="chips-scroll">' +
       classes.map(function (c) {
@@ -382,8 +458,36 @@
         return '<button class="seg-btn ' + (S.tab === t[0] ? 'on' : '') + '" data-action="set-tab" data-id="' + t[0] + '">' + t[1] + '</button>';
       }).join('') +
       '</div>' +
-      (S.tab === 'homework' ? teacherHomeworkHTML(d) : S.tab === 'scores' ? teacherScoresHTML(d) : teacherManageHTML(d)) +
+      (S.tab === 'homework' ? teacherHomeworkHTML(d) :
+        S.tab === 'scores' ? teacherScoresHTML(d) :
+        S.tab === 'notices' ? teacherNoticesHTML(d) : teacherManageHTML(d)) +
       footHTML();
+  }
+
+  function teacherClasses(d) {
+    var out = [];
+    (d.classes || []).forEach(function (c) { out.push(c.name); });
+    (d.students || []).forEach(function (s) { out.push(s.class_name); });
+    (d.assignments || []).forEach(function (a) { out.push(a.class_name); });
+    (d.notices || []).forEach(function (n) { out.push(n.class_name); });
+    return unique(out);
+  }
+
+  function studentLinkFor(code) { return CFG.site + '?t=' + encodeURIComponent(code || ''); }
+
+  function welcomeCardHTML() {
+    if (!S.newTeacher) return '';
+    var code = S.newTeacher.teacher_code;
+    return '<section class="card welcome">' +
+      '<p class="eyebrow">코드가 만들어졌어요</p>' +
+      '<div class="codebox"><span class="cb-label">내 선생님 코드</span><code class="code big">' + esc(code) + '</code></div>' +
+      '<p class="hint" style="margin-top:8px">학생에게는 아래 초대 링크를 보내면 됩니다. 링크를 열면 선생님 코드가 자동으로 기억됩니다.</p>' +
+      '<div class="btn-row">' +
+      '<button class="icon-btn2" data-action="copy-student-link">학생 초대 링크 복사</button>' +
+      '<button class="icon-btn2" data-action="copy-teacher-code">코드 복사</button>' +
+      '</div>' +
+      '<button class="btn btn-soft btn-block" data-action="dismiss-welcome" style="margin-top:10px">확인했어요</button>' +
+      '</section>';
   }
 
   function teacherHomeworkHTML(d) {
@@ -501,15 +605,73 @@
       '<div class="rows">' + rows + '</div>';
   }
 
+  function noticeCardHTML(n, canDelete) {
+    return '<article class="card notice">' +
+      '<div class="notice-top"><span class="notice-when">' + esc(fmtDateTime(n.created_at)) + '</span>' +
+      (canDelete ? '<button class="icon-btn2 danger" data-action="del-notice" data-id="' + n.id + '">삭제</button>' : '') +
+      '</div>' +
+      (n.image_url ? '<img class="notice-img" src="' + esc(n.image_url) + '" alt="공지 사진">' : '') +
+      '<p class="notice-body">' + esc(n.body).replace(/\n/g, '<br>') + '</p>' +
+      '</article>';
+  }
+
+  function noticesHTML(notices, title) {
+    if (!notices || !notices.length) return '';
+    return '<div class="list-head"><h2>' + esc(title) + '</h2><span>' + notices.length + '개</span></div>' +
+      '<div class="notices">' + notices.map(function (n) { return noticeCardHTML(n, false); }).join('') + '</div>';
+  }
+
+  function teacherNoticesHTML(d) {
+    var cls = S.cls;
+    if (!cls) return emptyBox('📣', '먼저 <b>관리</b> 탭에서 반을 만들어 주세요.');
+    var list = (d.notices || []).filter(function (n) { return n.class_name === cls; });
+    var students = d.students.filter(function (s) { return s.class_name === cls; }).length;
+
+    return '<section class="card assign">' +
+      '<div class="assign-top"><span class="classname">' + esc(cls) + '</span>' +
+      '<span class="badge badge-soft" style="margin-left:auto">공지 ' + list.length + ' · 학생 ' + students + '명</span></div>' +
+      '<h2>' + esc(cls) + ' 공지 피드</h2>' +
+      '<p class="range">여기에 올린 글이 이 반 학생 전원과 이 반 학부모 화면에 바로 보입니다.</p>' +
+      '<button class="btn btn-primary btn-block" data-action="open-notice" data-cls="' + esc(cls) + '" style="margin-top:12px">+ 공지 · 공통 숙제 올리기</button>' +
+      '</section>' +
+      '<div class="list-head"><h2>올린 공지</h2><span>' + list.length + '개</span></div>' +
+      '<div class="notices">' +
+      (list.length ? list.map(function (n) { return noticeCardHTML(n, true); }).join('')
+        : emptyBox('📣', '아직 공지가 없어요.<br>첫 공지를 올리면 학생·학부모 화면에 바로 나타납니다.')) +
+      '</div>';
+  }
+
   function teacherManageHTML(d) {
-    var classes = unique(d.students.map(function (s) { return s.class_name; }));
+    var classes = teacherClasses(d);
     var byClass = {};
     d.students.forEach(function (s) { (byClass[s.class_name] = byClass[s.class_name] || []).push(s); });
+    var noticeCount = {};
+    (d.notices || []).forEach(function (n) { noticeCount[n.class_name] = (noticeCount[n.class_name] || 0) + 1; });
 
     return '' +
       '<div class="grid2">' +
       '<button class="btn btn-primary" data-action="open-assign-form">+ 새 과제</button>' +
       '<button class="btn btn-soft" data-action="open-student-form">+ 학생 추가</button>' +
+      '</div>' +
+
+      '<div class="list-head"><h2>내 반</h2><span>' + classes.length + '개</span></div>' +
+      '<div class="card manage-card">' +
+      (classes.length ? classes.map(function (c) {
+        return '<div class="linkrow">' +
+          '<span class="linkrow-name">' + esc(c) + ' <em class="muted-sm">' + (byClass[c] || []).length + '명 · 공지 ' + (noticeCount[c] || 0) + '</em></span>' +
+          '<button class="icon-btn2" data-action="open-notice" data-cls="' + esc(c) + '">공지 쓰기</button>' +
+          '<button class="icon-btn2 danger" data-action="del-class" data-cls="' + esc(c) + '">반 삭제</button>' +
+          '</div>';
+      }).join('') : '<p class="hint" style="margin:2px 0">아직 반이 없어요. 아래에서 반을 먼저 만들어 주세요.</p>') +
+      '<button class="icon-btn2" data-action="open-class-form" style="margin-top:8px">+ 새 반 만들기</button>' +
+      '</div>' +
+
+      '<div class="list-head"><h2>내 선생님 코드</h2><span>' + esc(d.teacher.teacher_code) + '</span></div>' +
+      '<div class="card manage-card">' +
+      '<div class="linkrow"><span class="linkrow-name">학생 초대 링크 <em class="muted-sm">(?t=코드)</em></span>' +
+      '<button class="icon-btn2" data-action="copy-student-link">링크 복사</button>' +
+      '<button class="icon-btn2" data-action="copy-teacher-code">코드 복사</button></div>' +
+      '<p class="hint" style="margin:8px 0 0">학생은 이 링크로 들어오면 <b>' + esc(d.teacher.subject) + '</b> 선생님 반만 보입니다. 학부모님은 학생별 링크만 있으면 되고 선생님 코드는 필요 없습니다.</p>' +
       '</div>' +
 
       '<div class="list-head"><h2>학부모 열람 링크</h2><span>' + d.students.length + '명</span></div>' +
@@ -540,9 +702,20 @@
 
   /* ---------- 학생 ---------- */
 
+  function teacherLabel() {
+    var t = S.tInfo || {};
+    return (t.subject ? t.subject + ' · ' : '') + (t.name ? t.name + ' 선생님' : '') + (t.teacher_code ? ' (' + t.teacher_code + ')' : '');
+  }
+
   function studentPickerHTML() {
+    if (!S.stCode) return studentCodeHTML();
     if (!S.roster) return loadingHTML('학생 목록을 불러오는 중…');
-    if (!S.roster.length) return emptyBox('👥', '등록된 학생이 아직 없어요.<br>선생님께 학생 등록을 요청해 주세요.');
+    if (!S.roster.length) {
+      return '<div class="hero"><p class="eyebrow">' + esc(teacherLabel()) + '</p>' +
+        '<div class="hero-row"><h1>내 이름 선택</h1>' +
+        '<button class="who" data-action="change-stcode">코드 변경</button></div></div>' +
+        emptyBox('👥', '이 선생님 반에 등록된 학생이 아직 없어요.<br>선생님께 학생 등록을 요청해 주세요.');
+    }
 
     var classes = unique(S.roster.map(function (s) { return s.class_name; }));
     if (!S.cls || classes.indexOf(S.cls) < 0) S.cls = classes[0];
@@ -550,7 +723,9 @@
     var list = S.roster.filter(function (s) { return s.class_name === S.cls; });
 
     return '' +
-      '<div class="hero"><p class="eyebrow">학생</p><div class="hero-row"><h1>내 이름 선택</h1></div>' +
+      '<div class="hero"><p class="eyebrow">' + esc(teacherLabel()) + '</p>' +
+      '<div class="hero-row"><h1>내 이름 선택</h1>' +
+      '<button class="who" data-action="change-stcode">코드 변경</button></div>' +
       '<p class="hero-note">같은 반 이름을 눌러 주세요.</p></div>' +
       '<div class="chips-scroll">' + classes.map(function (c) {
         return '<button class="cchip ' + (c === S.cls ? 'on' : '') + '" data-action="set-pick-class" data-id="' + esc(c) + '">' + esc(c) + '</button>';
@@ -579,14 +754,18 @@
 
     return '' +
       '<div class="hero">' +
-      '<p class="eyebrow">' + esc(fmtDate(new Date())) + ' · ' + esc(st.class_name) + '</p>' +
+      '<p class="eyebrow">' + esc(st.class_name) + (st.teacher_name ? ' · ' + esc(st.teacher_name) + ' 선생님' : '') + '</p>' +
       '<div class="hero-row"><h1>' + esc(st.name) + '</h1>' +
-      '<button class="who" data-action="change-me"><span class="avatar sm" style="--av:' + avColor(st.name) + '">' + esc(st.name.charAt(0)) + '</span>변경</button></div>' +
+      '<span class="hero-btns">' +
+      '<button class="who" data-action="change-stcode">선생님</button>' +
+      '<button class="who" data-action="change-me"><span class="avatar sm" style="--av:' + avColor(st.name) + '">' + esc(st.name.charAt(0)) + '</span>변경</button></span></div>' +
       '<div class="stats3">' +
       '<div class="st"><b>' + items.length + '</b><span>내 숙제</span></div>' +
       '<div class="st"><b>' + subbed.length + '</b><span>제출</span></div>' +
       '<div class="st"><b>' + (avg == null ? '-' : avg) + '</b><span>점수 평균</span></div>' +
       '</div></div>' +
+
+      noticesHTML(d.notices, '반 공지') +
 
       (items.length ? items.map(function (a) { return studentCard(a, byAssign[a.id]); }).join('') :
         emptyBox('🌤', '지금은 숙제가 없어요.')) +
@@ -729,13 +908,16 @@
 
     return '' +
       '<div class="hero">' +
-      '<p class="eyebrow">' + esc(st.school || '') + (st.school ? ' · ' : '') + esc(st.class_name) + '</p>' +
+      '<p class="eyebrow">' + esc(st.school || '') + (st.school ? ' · ' : '') + esc(st.class_name) +
+      (st.teacher_name ? ' · ' + esc(st.teacher_name) + ' 선생님' : '') + '</p>' +
       '<div class="hero-row"><h1>' + esc(st.name) + ' 학부모님</h1></div>' +
       '<div class="stats3">' +
       '<div class="st"><b>' + submitted + '/' + items.length + '</b><span>제출</span></div>' +
       '<div class="st"><b>' + checked + '</b><span>검사 완료</span></div>' +
       '<div class="st"><b>' + (avg == null ? '-' : avg) + '</b><span>점수 평균</span></div>' +
       '</div></div>' +
+
+      noticesHTML(d.notices, '반 공지') +
 
       '<div class="list-head"><h2>숙제 제출·검사</h2></div>' +
       (items.length ? '<div class="card p-list">' + rows + '</div>' : emptyBox('🌤', '등록된 숙제가 없어요.')) +
@@ -793,6 +975,9 @@
     else if (sheetData.kind === 'assign-form') html = assignFormHTML();
     else if (sheetData.kind === 'student-form') html = studentFormHTML();
     else if (sheetData.kind === 'pin') html = pinSheetHTML();
+    else if (sheetData.kind === 'invite') html = inviteSheetHTML();
+    else if (sheetData.kind === 'class-form') html = classFormHTML();
+    else if (sheetData.kind === 'notice-form') html = noticeFormHTML();
     els.sheet.innerHTML = html;
   }
   function grab() { return '<div class="sheet-grab"></div>'; }
@@ -967,6 +1152,59 @@
       '<div class="sheet-foot"><button class="btn btn-primary btn-block" data-action="save-student">학생 추가</button></div>';
   }
 
+  function classFormHTML() {
+    return grab() +
+      '<div class="sheet-head"><div><p class="eyebrow">과제·학생 관리</p><h2 id="sheetTitle">새 반 만들기</h2></div>' + closeBtn() + '</div>' +
+      '<div class="sheet-body"><div class="form-grid">' +
+      '<label class="field"><span>반 이름</span><input id="clName" placeholder="예: 광동고 1학년"></label>' +
+      '<label class="field"><span>학교 <em>(선택)</em></span><input id="clSchool" placeholder="예: 광동고"></label>' +
+      '</div><p class="hint">반을 만들면 그 반만 보는 공지 피드와 과제·점수판이 생깁니다.</p></div>' +
+      '<div class="sheet-foot"><button class="btn btn-primary btn-block" data-action="save-class">반 만들기</button></div>';
+  }
+
+  function noticeFormHTML() {
+    var cls = sheetData.cls || S.cls || '';
+    var upload;
+    if (sheetData.photo) {
+      upload = '<div class="shot"><img src="' + esc(sheetData.photo) + '" alt="공지에 올릴 사진">' +
+        '<button class="shot-x" data-action="clear-photo" aria-label="사진 삭제">' +
+        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div>';
+    } else {
+      upload = '<div class="up-grid">' +
+        '<button class="up-btn" data-action="pick-photo" data-mode="camera">' + ICON_CAM + '사진 찍기</button>' +
+        '<button class="up-btn" data-action="pick-photo" data-mode="album">' + ICON_ALBUM + '앨범에서 선택</button>' +
+        '</div>';
+    }
+
+    return grab() +
+      '<div class="sheet-head"><div><p class="eyebrow">' + esc(cls) + '</p><h2 id="sheetTitle">공지 · 공통 숙제</h2></div>' + closeBtn() + '</div>' +
+      '<div class="sheet-body">' +
+      '<div class="upload-area">' + upload + '</div>' +
+      '<label class="field"><span>내용</span>' +
+      '<textarea id="memo" placeholder="예: 내일 수업은 3교시 시작입니다. 문법 30제 꼭 풀어 오세요.">' + esc(sheetData.memo || '') + '</textarea></label>' +
+      '<p class="hint">올리면 ' + esc(cls) + ' 학생 전원과 이 반 학부모 화면에 바로 보입니다.</p>' +
+      '</div>' +
+      '<div class="sheet-foot"><button class="btn btn-primary btn-block" data-action="save-notice" data-cls="' + esc(cls) + '">공지 올리기</button></div>';
+  }
+
+  function inviteSheetHTML() {
+    var code = S.tCode || '';
+    var link = studentLinkFor(code);
+    return grab() +
+      '<div class="sheet-head"><div><p class="eyebrow">' + esc(teacherLabel()) + '</p>' +
+      '<h2 id="sheetTitle">내 코드 · 초대 링크</h2></div>' + closeBtn() + '</div>' +
+      '<div class="sheet-body">' +
+      '<div class="codebox"><span class="cb-label">선생님 코드</span><code class="code big">' + esc(code) + '</code></div>' +
+      '<p class="stamp-label">학생 초대 링크</p>' +
+      '<div class="linkrow"><span class="linkrow-name mono-url">' + esc(link) + '</span>' +
+      '<button class="icon-btn2" data-action="copy-student-link">복사</button></div>' +
+      '<p class="hint">학생은 이 링크를 열면 선생님 코드가 자동으로 기억되고, 이 반의 숙제만 보입니다.</p>' +
+      '<p class="stamp-label">학부모 열람 링크</p>' +
+      '<p class="hint" style="margin-top:0">과제·학생 관리 탭에서 학생별 <b>링크 복사</b>를 누르면 됩니다. 학부모님은 선생님 코드를 몰라도 그 링크만으로 자녀 기록을 볼 수 있습니다.</p>' +
+      '</div>' +
+      '<div class="sheet-foot"><button class="btn btn-ghost btn-block" data-action="close-sheet">닫기</button></div>';
+  }
+
   function pinSheetHTML() {
     return grab() +
       '<div class="sheet-head"><div><h2 id="sheetTitle">선생님 PIN 변경</h2></div>' + closeBtn() + '</div>' +
@@ -983,9 +1221,10 @@
     S.data = null; S.error = null;
     savePrefs();
     render();
-    if (role === 'teacher' && S.pin) refresh();
+    if (role === 'teacher' && S.pin && S.tCode) refresh();
     if (role === 'teacher' && !S.pin) startRealtime();
     if (role === 'student') {
+      if (!S.stCode) { render(); return; }
       if (!S.roster) loadRoster();
       else render();
       if (S.me) { startRealtime(); refresh(); }
@@ -1000,19 +1239,86 @@
       localStorage.setItem(LS, JSON.stringify({ cls: S.cls, tab: S.tab }));
       sessionStorage.setItem(SS_ROLE, S.role || '');
       sessionStorage.setItem(SS_ME, S.me || '');
+      sessionStorage.setItem(SS_TCODE, S.tCode || '');
     } catch (e) { /* 저장 못 해도 동작 */ }
   }
 
-  function enterTeacher(pin) {
-    rpc('teacher_pin_ok', { p_pin: pin }).then(function (d) {
-      if (!d || d.ok !== true) { toast('PIN 이 맞지 않아요.'); return; }
-      S.pin = pin;
-      try { sessionStorage.setItem(SS_PIN, pin); } catch (e) {}
+  function rememberTeacher(code) {
+    try { localStorage.setItem(LS_TCODE, code); } catch (e) {}
+  }
+
+  function enterTeacher(code, pin) {
+    var c = normCode(code);
+    if (!c) { toast('선생님 코드를 입력해 주세요.'); return; }
+    if (!String(pin || '').trim()) { toast('PIN 을 입력해 주세요.'); return; }
+    rpc('teacher_login', { p_code: c, p_pin: String(pin).trim() }).then(function (d) {
+      if (!d || d.ok !== true) { toast('선생님 코드나 PIN 이 맞지 않아요.'); return; }
+      S.tCode = d.teacher.teacher_code;
+      S.tInfo = d.teacher;
+      S.pin = String(pin).trim();
       S.role = 'teacher';
+      S.screen = 'login';
+      S.newTeacher = null;
+      S.data = null;
+      try { sessionStorage.setItem(SS_PIN, S.pin); } catch (e) {}
+      rememberTeacher(S.tCode);
       savePrefs();
       startRealtime();
       return refresh();
     }).catch(function () { toast('연결에 실패했어요. 잠시 후 다시 시도해 주세요.'); });
+  }
+
+  function doSignup() {
+    var nameEl = document.getElementById('suName');
+    var subjEl = document.getElementById('suSubject');
+    var pinEl = document.getElementById('suPin');
+    var name = nameEl ? nameEl.value.trim() : '';
+    var subject = subjEl ? subjEl.value.trim() : '';
+    var pin = pinEl ? pinEl.value.trim() : '';
+
+    if (!name) { toast('선생님 이름을 적어 주세요.'); return; }
+    if (pin.length < 4) { toast('PIN 은 4자 이상으로 정해 주세요.'); return; }
+
+    var btn = document.querySelector('[data-form="signup"] button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = '코드 만드는 중…'; }
+
+    rpc('teacher_signup', { p_name: name, p_subject: subject || '기타', p_pin: pin }).then(function (d) {
+      if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+      S.tCode = d.teacher_code;
+      S.tInfo = d;
+      S.pin = pin;
+      S.role = 'teacher';
+      S.screen = 'login';
+      S.newTeacher = { teacher_code: d.teacher_code };
+      S.data = null;
+      S.tab = 'manage';
+      S.cls = null;
+      try { sessionStorage.setItem(SS_PIN, pin); } catch (e) {}
+      rememberTeacher(d.teacher_code);
+      savePrefs();
+      startRealtime();
+      return refresh();
+    }).then(function () {
+      toast('선생님 코드 ' + S.tCode + ' 가 만들어졌어요.');
+    }).catch(function (e) {
+      if (btn) { btn.disabled = false; btn.textContent = '무료 코드 발급'; }
+      toast('코드 발급 실패: ' + (e.message || '다시 시도해 주세요.'));
+    });
+  }
+
+  function enterStudentCode(code) {
+    var c = normCode(code);
+    if (!c) { toast('선생님 코드를 입력해 주세요.'); return; }
+    S.stCode = c;
+    S.roster = null;
+    S.me = null;
+    S.data = null;
+    S.cls = null;
+    S.role = 'student';
+    try { localStorage.setItem(LS_SCODE, c); sessionStorage.removeItem(SS_ME); } catch (e) {}
+    savePrefs();
+    loadRoster();
+    render();
   }
 
   function enterParent(code) {
@@ -1099,7 +1405,7 @@
 
     var stamp = sheetData.stamp;
     rpc('teacher_check', {
-      p_pin: S.pin, p_submission: sub.id, p_check_status: stamp, p_feedback: feedback
+      p_code: S.tCode, p_pin: S.pin, p_submission: sub.id, p_check_status: stamp, p_feedback: feedback
     }).then(function (d) {
       if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
       closeSheet();
@@ -1120,7 +1426,7 @@
     if (!name.trim()) { toast('시험명을 적어 주세요.'); return; }
 
     rpc('teacher_add_score', {
-      p_pin: S.pin, p_student: sid, p_subject: subject, p_exam_name: name.trim(),
+      p_code: S.tCode, p_pin: S.pin, p_student: sid, p_subject: subject, p_exam_name: name.trim(),
       p_exam_date: date, p_score: score === '' ? null : Number(score),
       p_total: total === '' ? 100 : Number(total), p_comment: comment.trim()
     }).then(function (d) {
@@ -1144,7 +1450,7 @@
     if (!title.trim() || !cls.trim()) { toast('반과 제목은 꼭 필요해요.'); return; }
 
     rpc('teacher_add_assignment', {
-      p_pin: S.pin, p_class: cls.trim(), p_school: school.trim(), p_subject: subject.trim(),
+      p_code: S.tCode, p_pin: S.pin, p_class: cls.trim(), p_school: school.trim(), p_subject: subject.trim(),
       p_title: title.trim(), p_short: '', p_range: range.trim(), p_memo: memo.trim(),
       p_due: due ? new Date(due).toISOString() : null
     }).then(function (d) {
@@ -1163,7 +1469,7 @@
     var school = (document.getElementById('stSchool') || {}).value || '';
     if (!name.trim() || !cls.trim()) { toast('이름과 반은 꼭 필요해요.'); return; }
 
-    rpc('teacher_add_student', { p_pin: S.pin, p_name: name.trim(), p_class: cls.trim(), p_school: school.trim() })
+    rpc('teacher_add_student', { p_code: S.tCode, p_pin: S.pin, p_name: name.trim(), p_class: cls.trim(), p_school: school.trim() })
       .then(function (d) {
         if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
         closeSheet();
@@ -1177,7 +1483,7 @@
   function savePin() {
     var np = (document.getElementById('newPin') || {}).value || '';
     if (np.trim().length < 4) { toast('PIN 은 4자 이상으로 정해 주세요.'); return; }
-    rpc('teacher_set_pin', { p_pin: S.pin, p_new_pin: np.trim() }).then(function (d) {
+    rpc('teacher_set_pin', { p_code: S.tCode, p_pin: S.pin, p_new_pin: np.trim() }).then(function (d) {
       if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
       S.pin = np.trim();
       try { sessionStorage.setItem(SS_PIN, S.pin); } catch (e) {}
@@ -1186,9 +1492,77 @@
     }).catch(function (e) { toast('변경 실패: ' + (e.message || '')); });
   }
 
+  function saveClass() {
+    var name = (document.getElementById('clName') || {}).value || '';
+    var school = (document.getElementById('clSchool') || {}).value || '';
+    if (!name.trim()) { toast('반 이름을 적어 주세요.'); return; }
+
+    rpc('teacher_add_class', { p_code: S.tCode, p_pin: S.pin, p_name: name.trim(), p_school: school.trim() })
+      .then(function (d) {
+        if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+        closeSheet();
+        S.cls = d.name || name.trim();
+        return refresh();
+      }).then(function () { toast('반을 만들었어요.'); })
+      .catch(function (e) {
+        toast(e.message === 'dup' ? '같은 이름의 반이 이미 있어요.' : ('반 만들기 실패: ' + (e.message || '')));
+      });
+  }
+
+  function delClass(cls) {
+    if (!window.confirm('"' + cls + '" 반을 지울까요?\n학생·과제·공지가 남아 있으면 지울 수 없어요.')) return;
+    rpc('teacher_delete_class', { p_code: S.tCode, p_pin: S.pin, p_name: cls })
+      .then(function (d) {
+        if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+        if (S.cls === cls) S.cls = null;
+        return refresh();
+      }).then(function () { toast('반을 지웠어요.'); })
+      .catch(function (e) {
+        toast(e.message === 'in_use' ? '학생·과제·공지가 남아 있어 지울 수 없어요.' : '반을 지우지 못했어요.');
+      });
+  }
+
+  function saveNotice(cls) {
+    if (!sheetData) return;
+    var memoEl = document.getElementById('memo');
+    var body = memoEl ? memoEl.value.trim() : (sheetData.memo || '');
+    var blob = sheetData.blob || null;
+    if (!body && !blob) { toast('공지 내용이나 사진 중 하나는 필요해요.'); return; }
+
+    var btn = document.querySelector('[data-action="save-notice"]');
+    if (btn) { btn.disabled = true; btn.textContent = '올리는 중…'; }
+
+    var p = blob ? uploadBlob(blob, 'notice/' + S.tCode + '/' + Date.now() + '.jpg') : Promise.resolve('');
+    p.then(function (url) {
+      return rpc('teacher_add_notice', {
+        p_code: S.tCode, p_pin: S.pin, p_class: cls, p_body: body, p_image: url
+      });
+    }).then(function (d) {
+      if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+      closeSheet();
+      S.cls = cls;
+      S.tab = 'notices';
+      return refresh();
+    }).then(function () { toast('공지를 올렸어요.'); })
+      .catch(function (e) {
+        if (btn) { btn.disabled = false; btn.textContent = '공지 올리기'; }
+        toast('공지 올리기 실패: ' + (e.message || '다시 시도해 주세요.'));
+      });
+  }
+
+  function delNotice(id) {
+    if (!window.confirm('이 공지를 지울까요? 학생·학부모 화면에서도 사라집니다.')) return;
+    rpc('teacher_delete_notice', { p_code: S.tCode, p_pin: S.pin, p_id: id })
+      .then(function (d) {
+        if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+        return refresh();
+      }).then(function () { toast('공지를 지웠어요.'); })
+      .catch(function () { toast('삭제에 실패했어요.'); });
+  }
+
   function delScore(id) {
     if (!window.confirm('이 점수 기록을 지울까요?')) return;
-    rpc('teacher_delete_score', { p_pin: S.pin, p_id: id }).then(function () {
+    rpc('teacher_delete_score', { p_code: S.tCode, p_pin: S.pin, p_id: id }).then(function () {
       return refresh();
     }).then(function () { if (sheetData) drawSheet(); toast('지웠어요.'); })
       .catch(function () { toast('삭제에 실패했어요.'); });
@@ -1196,7 +1570,7 @@
 
   function delAssign(id) {
     if (!window.confirm('과제를 지울까요? 이 과제의 제출물도 함께 지워집니다.')) return;
-    rpc('teacher_delete_assignment', { p_pin: S.pin, p_id: id }).then(function () { return refresh(); })
+    rpc('teacher_delete_assignment', { p_code: S.tCode, p_pin: S.pin, p_id: id }).then(function () { return refresh(); })
       .then(function () { toast('과제를 지웠어요.'); })
       .catch(function () { toast('삭제에 실패했어요.'); });
   }
@@ -1204,9 +1578,15 @@
   /* ---------------------------------------------------------------- 이벤트 */
 
   els.roleBtn.addEventListener('click', function () {
-    if (S.role === 'teacher' || S.role === 'parent') {
-      S.role = null; S.data = null; S.pin = null;
-      try { sessionStorage.removeItem(SS_PIN); } catch (e) {}
+    if (S.role === 'teacher') {
+      var lastCode = S.tCode;
+      S.role = null; S.data = null; S.pin = null; S.tCode = null; S.tInfo = null;
+      S.screen = 'login'; S.newTeacher = null;
+      try { sessionStorage.removeItem(SS_PIN); sessionStorage.removeItem(SS_TCODE); } catch (e) {}
+      if (lastCode) rememberTeacher(lastCode);
+      savePrefs(); render();
+    } else if (S.role === 'parent') {
+      S.role = null; S.data = null;
       savePrefs(); render();
     } else if (S.role === 'student') {
       S.role = null; S.me = null; S.data = null;
@@ -1245,10 +1625,14 @@
     var kind = f.getAttribute('data-form');
     if (!kind) return;
     e.preventDefault();
-    if (kind === 'pin') {
+    if (kind === 'teacher') {
+      var tcode = (document.getElementById('tCodeInput') || {}).value || '';
       var pin = (document.getElementById('pinInput') || {}).value || '';
-      if (!pin.trim()) { toast('PIN 을 입력해 주세요.'); return; }
-      enterTeacher(pin.trim());
+      enterTeacher(tcode, pin);
+    } else if (kind === 'signup') {
+      doSignup();
+    } else if (kind === 'stcode') {
+      enterStudentCode((document.getElementById('stCodeInput') || {}).value);
     } else if (kind === 'parent') {
       enterParent((document.getElementById('parentInput') || {}).value);
     }
@@ -1354,8 +1738,72 @@
         savePin();
         break;
 
+      case 'open-invite':
+        openSheet({ kind: 'invite' });
+        break;
+
+      case 'open-class-form':
+        openSheet({ kind: 'class-form' });
+        break;
+
+      case 'save-class':
+        saveClass();
+        break;
+
+      case 'del-class':
+        delClass(el.getAttribute('data-cls'));
+        break;
+
+      case 'open-notice':
+        openSheet({ kind: 'notice-form', cls: el.getAttribute('data-cls') || S.cls, memo: '', photo: '' });
+        break;
+
+      case 'save-notice':
+        saveNotice(el.getAttribute('data-cls') || S.cls);
+        break;
+
+      case 'del-notice':
+        delNotice(el.getAttribute('data-id'));
+        break;
+
       case 'copy-parent':
         copyText(CFG.site + '?parent=' + el.getAttribute('data-code'));
+        break;
+
+      case 'copy-teacher-code':
+        copyText((S.tCode || (S.newTeacher && S.newTeacher.teacher_code) || ''));
+        break;
+
+      case 'copy-student-link':
+        copyText(studentLinkFor(S.tCode || (S.newTeacher && S.newTeacher.teacher_code) || ''));
+        break;
+
+      case 'dismiss-welcome':
+        S.newTeacher = null;
+        render();
+        break;
+
+      case 'go-signup':
+        S.role = 'teacher';
+        S.screen = 'signup';
+        savePrefs();
+        render();
+        break;
+
+      case 'go-login':
+        S.screen = 'login';
+        render();
+        break;
+
+      case 'change-stcode':
+        S.stCode = null;
+        S.roster = null;
+        S.me = null;
+        S.data = null;
+        S.cls = null;
+        try { localStorage.removeItem(LS_SCODE); sessionStorage.removeItem(SS_ME); } catch (e) {}
+        savePrefs();
+        render();
         break;
 
       case 'open-submit': {
@@ -1419,10 +1867,13 @@
   (function boot() {
     var qs = new URLSearchParams(location.search);
     var pcode = qs.get('parent');
+    var tcode = qs.get('t') || qs.get('teacher');
     var prefs = {};
     try { prefs = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) {}
     try {
       S.pin = sessionStorage.getItem(SS_PIN) || null;
+      S.tCode = sessionStorage.getItem(SS_TCODE) || null;
+      S.stCode = localStorage.getItem(LS_SCODE) || null;
       S.cls = prefs.cls || null;
       S.tab = prefs.tab || 'homework';
       var savedRole = sessionStorage.getItem(SS_ROLE) || '';
@@ -1441,9 +1892,37 @@
       return;
     }
 
+    // 선생님이 보낸 학생 초대 링크 (?t=코드)
+    if (tcode) {
+      var c = normCode(tcode);
+      var isTeacherTab = S.role === 'teacher' && S.pin;
+      if (isTeacherTab) {
+        // 같은 탭이 이미 선생님 화면이면 화면을 바꾸지 않고 코드만 기억
+        try { localStorage.setItem(LS_SCODE, c); } catch (e) {}
+        render();
+        startRealtime();
+        refresh();
+        return;
+      }
+      S.role = 'student';
+      S.stCode = c;
+      S.me = null;
+      S.roster = null;
+      S.data = null;
+      S.cls = null;
+      try { localStorage.setItem(LS_SCODE, c); sessionStorage.removeItem(SS_ME); } catch (e) {}
+      savePrefs();
+      render();
+      loadRoster();
+      return;
+    }
+
+    // 저장된 선생님 코드만 있고 PIN 은 없는 탭
+    if (S.role === 'teacher' && !S.pin && !S.tCode) S.tCode = lastTeacherCode() || null;
+
     render();
 
-    if (S.role === 'teacher' && S.pin) { startRealtime(); refresh(); }
+    if (S.role === 'teacher' && S.pin && S.tCode) { startRealtime(); refresh(); }
     else if (S.role === 'student') { loadRoster(); if (S.me) { startRealtime(); refresh(); } }
     else if (S.role === 'parent') { render(); }
 
