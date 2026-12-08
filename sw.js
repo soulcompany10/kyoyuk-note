@@ -1,17 +1,16 @@
-/* 교육노트 서비스 워커 — 앱 껍데기 오프라인 캐시 */
-var CACHE = 'kyoyuk-note-v7';
+/* 교육노트 서비스 워커 — 앱 껍데기 오프라인 캐시
+   HTML/JS/CSS 는 네트워크 우선(배포 즉시 반영), 나머지는 캐시 우선 */
+var CACHE = 'kyoyuk-note-v8';
 var ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './vendor/supabase.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/apple-touch-icon.png',
-  './assets/demo-note-1.svg',
-  './assets/demo-note-2.svg',
-  './assets/demo-note-3.svg'
+  './icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', function (e) {
@@ -34,18 +33,40 @@ self.addEventListener('activate', function (e) {
 
 self.addEventListener('fetch', function (e) {
   var req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  if (req.method !== 'GET') return;
 
-  e.respondWith(
-    caches.match(req, { ignoreSearch: true }).then(function (hit) {
-      var network = fetch(req).then(function (res) {
+  var url = new URL(req.url);
+  // Supabase(다른 출처) 요청은 서비스 워커가 건드리지 않습니다.
+  if (url.origin !== self.location.origin) return;
+
+  var fresh = /\.(html|js|css)$/.test(url.pathname) || req.mode === 'navigate';
+
+  if (fresh) {
+    e.respondWith(
+      fetch(req).then(function (res) {
         if (res && res.ok) {
           var copy = res.clone();
           caches.open(CACHE).then(function (c) { c.put(req, copy); });
         }
         return res;
-      }).catch(function () { return hit; });
-      return hit || network;
+      }).catch(function () {
+        return caches.match(req, { ignoreSearch: true }).then(function (hit) {
+          return hit || caches.match('./index.html');
+        });
+      })
+    );
+    return;
+  }
+
+  e.respondWith(
+    caches.match(req, { ignoreSearch: true }).then(function (hit) {
+      return hit || fetch(req).then(function (res) {
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        }
+        return res;
+      });
     })
   );
 });

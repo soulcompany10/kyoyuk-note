@@ -1,44 +1,68 @@
 # 교육노트 (kyoyuk-note)
 
-숙제 **제출 · 검사**만 담은 교육용 모바일 웹앱(PWA) 프로토타입입니다. (질문 올리는 칸 없음)
+숙제 **제출 · 검사**와 **과목별 시험 점수**, **학부모 열람**까지 담은 교육용 모바일 웹앱(PWA)입니다.
+데이터는 **Supabase 무료 플랜**에 실시간으로 저장됩니다.
 
 - 라이브: https://soulcompany10.github.io/kyoyuk-note/
 - 저장소: https://github.com/soulcompany10/kyoyuk-note
+- Supabase 프로젝트: `kyoyuk-note` (리전 Northeast Asia · Seoul `ap-northeast-2`, Free 플랜)
 
 ## 화면
 
-| 역할 | 내용 |
+| 역할 | 입장 방법 | 내용 |
+|---|---|---|
+| 학생 | 반 → 이름 선택 | 내 숙제 목록 → 숙제 사진/메모 제출 → 검사 상태·선생님 피드백 확인, **내 시험 점수**(과목별·날짜별) 확인 |
+| 선생님 | **PIN** (기본값 `1234`) | 반/과제별 실시간 제출 현황(전체·제출·미제출·검사 완료) → 제출 사진 확인 → `검사 완료`/`보완 필요` + 한 줄 피드백, **시험 점수 등록**, **과제·학생 추가**, **학부모 링크 복사** |
+| 학부모 | 자녀 열람 코드 또는 `?parent=코드` 링크 | 자녀의 과제별 **제출 여부·제출 시각·검사 결과·피드백**과 **시험 점수**만 읽기 전용으로 확인 (다른 학생 정보는 보이지 않음) |
+
+## 처음 쓰는 순서 (다현 님용)
+
+1. 사이트 접속 → **선생님으로 시작** → PIN `1234`
+2. **과제·학생 관리** 탭에서 학생·과제 추가 (반은 학생을 추가할 때 만들어집니다)
+3. 학생에게는 사이트 주소만 알려 주면 됩니다. 학생은 자기 반·이름을 고르고 숙제를 올립니다.
+4. 학부모에게는 **학생별 열람 링크**(`...?parent=코드`)를 복사해 보냅니다. 링크만 눌러도 바로 열립니다.
+5. PIN 은 **PIN 변경** 버튼으로 언제든 바꿀 수 있습니다.
+
+## 데이터 구조 (Supabase)
+
+| 테이블 | 내용 |
 |---|---|
-| 학생 | 오늘의 숙제 목록(과목·반·범위·마감 D-day) → 숙제 사진 촬영/앨범 선택 + 완료 메모 → **제출 완료 뱃지**, 선생님 피드백 확인 |
-| 선생님 | 반 선택 → 숙제 선택 → **전체/제출/미제출/검사완료** 현황 타일 + 진행률 → 학생 제출물 확인 → **완료 👍 / 보완 필요** 도장 + 피드백 |
+| `assignments` | 반/학교, 과목, 제목, 범위, 안내, 마감일 |
+| `students` | 이름, 반/학교, **`parent_code`** (학생별 고유 열람 코드) |
+| `submissions` | 학생·과제별 제출 1건(`unique`), 메모, 사진 URL, 제출 시각, **검사 상태(`pending`/`checked`/`redo`)**, 피드백 |
+| `scores` | 학생별 **과목 · 시험명 · 날짜 · 점수/만점 · 코멘트** |
+| `app_settings` | 선생님 PIN |
+| `events` | 실시간 신호(무엇이 바뀌었는지만 저장, 개인정보 없음) |
 
-## 데모 데이터
+- 스토리지 버킷 `homework-photos` (공개 읽기, 업로드만 허용, 5MB·이미지 한정)
+- 스키마: [`supabase/schema.sql`](supabase/schema.sql) · 시작 데이터: [`supabase/seed.sql`](supabase/seed.sql) · 테스트 정리: [`supabase/cleanup-test.sql`](supabase/cleanup-test.sql)
 
-- 반 3개: 국어 A반(고2, 8명) · 영어 B반(중3, 7명) · 수학 C반(고1, 7명)
-- 숙제 4개, 제출물 13건이 미리 들어 있습니다. (학생 화면의 기본 사용자는 `김하늘`)
-- 모든 상태는 `localStorage` 키 `kyoyuk-note:v1` 에만 저장됩니다. 서버·계정·실제 알림은 없습니다.
-- 화면 아래 **데모 데이터 초기화**로 처음 상태로 되돌릴 수 있습니다.
+## 보안 방식
 
-## PWA / 스토어 패키징
+- 테이블은 전부 **RLS + anon 직접 접근 차단**. 앱은 `SECURITY DEFINER` 함수(RPC)로만 읽고 씁니다.
+  - `parent_view(코드)` 는 입력한 코드의 학생 것만 돌려줍니다. 사진·메모는 포함하지 않습니다.
+  - 선생님용 함수는 PIN 을 인자로 받아 함수 안에서 검증합니다.
+- 학부모 코드는 혼동하기 쉬운 글자를 뺀 8자리(`ABCD-2345`)이며, 코드를 아는 사람만 그 학생 화면을 봅니다.
+- 실시간 갱신은 `events` 테이블 구독 → 화면이 자기 권한으로 다시 조회하는 방식이라, 남의 데이터가 실시간으로 흘러가지 않습니다.
+- 남는 위험: 학생 화면은 이름 선택만으로 입장합니다(학급 규모·편의 우선). 공개 사이트이므로 학생 목록은 누구나 볼 수 있고, 아무나 아무 학생 이름으로 제출할 수 있습니다. 더 엄격히 하려면 학생에게도 개인 코드를 발급해 `student_board`/`student_submit` 에 코드 검증을 추가하면 됩니다.
 
-- `manifest.json` — standalone, portrait, 테마 `#2F55F0`, 192/512 + maskable 아이콘
-- `sw.js` — 앱 껍데기 캐시(오프라인 실행, stale-while-revalidate)
-- Play 스토어는 [PWABuilder](https://www.pwabuilder.com/)에 이 URL을 넣어 TWA(AAB)로 감싼 뒤, Play Console(개발자 등록비 $25 1회)에 올리면 됩니다.
-  - TWA는 `assetlinks.json`(앱 서명 지문)이 필요하므로, 서명 키를 만든 뒤 `/.well-known/assetlinks.json`을 이 저장소에 추가해야 합니다.
+## 요금
+
+Free 플랜 한도 안에서만 동작합니다(프로젝트 2개, DB 500MB, 스토리지 1GB, 월 5GB 트래픽). 유료 결제 없음.
+한도가 차면 앱은 "제출에 실패했어요" 토스트를 띄웁니다.
 
 ## 파일
 
 ```
-index.html      앱 껍데기
-styles.css      디자인(390px 모바일 기준, 데스크톱은 폰 프레임)
-app.js          상태·렌더링·localStorage·바텀시트
-manifest.json   PWA 매니페스트
-sw.js           서비스 워커
-icons/          아이콘 192/512/maskable/애플터치/파비콘
-assets/         데모용 숙제 노트 사진(SVG 목업)
+index.html            앱 껍데기 (supabase-js → app.js 순서로 로드)
+styles.css            디자인 (390px 모바일 기준, 데스크톱은 폰 프레임)
+app.js                화면·RPC 호출·실시간 구독·사진 업로드
+vendor/supabase.js    supabase-js v2 UMD (CDN 의존 없이 번들)
+manifest.json, sw.js  PWA
+supabase/*.sql        스키마·시드·테스트 정리 SQL
 ```
 
 ## 수정 방법
 
-`index.html`·`styles.css`·`app.js`를 고친 뒤 이 폴더에서 `main` 브랜치로 push하면 GitHub Pages가 자동 재배포합니다(30~60초).
-`sw.js`의 `CACHE` 값을 올리면 기존 설치 사용자도 새 버전을 받습니다.
+`index.html`·`styles.css`·`app.js`를 고친 뒤 이 폴더에서 `main` 브랜치로 push하면 GitHub Pages가 30~60초 안에 재배포합니다.
+`sw.js`의 `CACHE` 값을 올리면 기존 설치 사용자도 새 껍데기를 받습니다.

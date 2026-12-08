@@ -1,203 +1,49 @@
 /* ==========================================================================
-   교육노트 — 숙제 제출·검사 (프로토타입)
-   상태는 localStorage 에만 저장됩니다. (서버 없음)
+   교육노트 — 숙제 제출·검사 + 과목별 테스트 점수 + 학부모 열람
+   데이터: Supabase (무료 플랜) · RPC 로만 읽고 씀 · 실시간 갱신
    ========================================================================== */
 (function () {
   'use strict';
 
-  /* ---------------------------------------------------------------- 데이터 */
-
-  var STORE_KEY = 'kyoyuk-note:v1';
-  var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
-
-  var STUDENTS = {
-    s1: '김하늘', s2: '박서준', s3: '이지민', s4: '최유진', s5: '정민준',
-    s6: '한예은', s7: '오준서', s8: '서연우',
-    s9: '김도윤', s10: '이서윤', s11: '박하준', s12: '최지우', s13: '정예린', s14: '강시우',
-    s15: '윤지호', s16: '임채원', s17: '백승민', s18: '신아영', s19: '문태윤', s20: '장하은', s21: '조은찬'
+  var CFG = {
+    url: 'https://xyqwfnfssvnwqskguafi.supabase.co',
+    key: 'sb_publishable_ZDI-3ybHHGZzLzDoyCGKvw_y9LJsNUX',
+    bucket: 'homework-photos',
+    site: 'https://soulcompany10.github.io/kyoyuk-note/'
   };
 
-  var CLASSES = [
-    {
-      id: 'c1', name: '국어 A반', subject: '국어', level: '고2',
-      students: ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8']
-    },
-    {
-      id: 'c2', name: '영어 B반', subject: '영어', level: '중3',
-      students: ['s1', 's9', 's10', 's11', 's12', 's13', 's14']
-    },
-    {
-      id: 'c3', name: '수학 C반', subject: '수학', level: '고1',
-      students: ['s15', 's16', 's17', 's18', 's19', 's20', 's21']
-    }
-  ];
+  var sb = window.supabase.createClient(CFG.url, CFG.key);
 
-  function atDay(offset, h, m) {
-    var d = new Date();
-    d.setHours(h, m, 0, 0);
-    d.setDate(d.getDate() + offset);
-    return d.toISOString();
-  }
+  var WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+  var SUBJECTS = ['국어', '문학', '독서', '화법과 작문', '영어', '수학', '과학', '사회', '한국사', '기타'];
+  var AV = ['#2F55F0', '#7C4DFF', '#0E9F6E', '#E2860B', '#E2557B', '#0EA5C6', '#8B5CF6', '#EF6C3B'];
 
-  var HOMEWORKS = [
-    {
-      id: 'h1', classId: 'c1', short: '현대시 감상문',
-      title: '현대시 3편 감상문 쓰기',
-      range: '교재 p.42~57 · 진달래꽃 / 서시 / 자화상',
-      note: '시마다 인상 깊은 구절을 하나씩 인용하고, 왜 인상적이었는지 세 줄 이상 써 오세요.',
-      due: atDay(1, 22, 0)
-    },
-    {
-      id: 'h2', classId: 'c1', short: '문법 문제 30제',
-      title: '문법 단원 문제 30제 풀기',
-      range: '교재 p.58~71 (1~30번)',
-      note: '틀린 문제는 표시해 두고 다음 수업에서 함께 봅니다.',
-      due: atDay(4, 22, 0)
-    },
-    {
-      id: 'h3', classId: 'c2', short: 'Unit 7 워크북',
-      title: 'Unit 7 워크북 + 단어 40개',
-      range: 'Workbook p.36~41 · 단어 40개',
-      note: '단어 40개는 다음 수업 첫 시간에 테스트합니다.',
-      due: atDay(1, 21, 0)
-    },
-    {
-      id: 'h4', classId: 'c3', short: '이차방정식 20제',
-      title: '이차방정식 유형별 20제',
-      range: '프린트 3-2 (1~20번)',
-      note: '풀이 과정을 반드시 함께 적어 주세요.',
-      due: atDay(2, 22, 0)
-    }
-  ];
+  var LS = 'kyoyuk-note:v3';
+  var LS_PIN = 'kyoyuk-note:pin';
 
-  function mins(n) { return new Date(Date.now() - n * 60000).toISOString(); }
+  var S = {
+    role: null,          // teacher | student | parent
+    pin: null,
+    me: null,            // student id
+    parentCode: null,
+    tab: 'homework',     // teacher tab: homework | scores | manage
+    cls: null,           // teacher: class filter
+    hw: null,            // teacher: assignment id
+    filter: 'all',
+    roster: null,
+    data: null,
+    loading: false,
+    error: null,
+    connected: false,
+    connecting: false,
+    updatedAt: null
+  };
 
-  function seedSubs() {
-    return {
-      'h1::s1': {
-        status: 'done', at: mins(95),
-        memo: '진달래꽃, 서시, 자화상 세 편 모두 썼고 인용한 구절에 밑줄도 그었습니다.',
-        photo: 'assets/demo-note-1.svg',
-        feedback: '인용한 구절과 감상을 잘 연결했어요. 문장도 깔끔합니다!',
-        checkedAt: mins(30)
-      },
-      'h1::s2': {
-        status: 'submitted', at: mins(42),
-        memo: '자화상은 조금 짧게 썼어요.',
-        photo: 'assets/demo-note-2.svg', feedback: '', checkedAt: null
-      },
-      'h1::s3': {
-        status: 'redo', at: mins(185),
-        memo: '시 두 편까지 썼습니다.',
-        photo: 'assets/demo-note-3.svg',
-        feedback: '세 편 중 「자화상」 감상이 빠졌어요. 그 부분만 보완해서 다시 올려 주세요.',
-        checkedAt: mins(120)
-      },
-      'h1::s4': {
-        status: 'done', at: mins(230),
-        memo: '세 편 다 썼고 마지막에 느낀 점도 정리했어요.',
-        photo: 'assets/demo-note-1.svg',
-        feedback: '표현이 좋아요. 다음에는 인용 출처(연도)도 함께 적어 봐요.',
-        checkedAt: mins(150)
-      },
-      'h1::s5': {
-        status: 'submitted', at: mins(66),
-        memo: '늦게 올려서 죄송합니다.',
-        photo: 'assets/demo-note-2.svg', feedback: '', checkedAt: null
-      },
-      'h3::s1': {
-        status: 'submitted', at: mins(28),
-        memo: '워크북 p.36~41 다 풀었고 단어 40개도 외웠습니다.',
-        photo: 'assets/demo-note-3.svg', feedback: '', checkedAt: null
-      },
-      'h3::s9': {
-        status: 'done', at: mins(300),
-        memo: '워크북 완료, 단어 테스트 준비했습니다.',
-        photo: 'assets/demo-note-1.svg',
-        feedback: '깔끔하게 잘 했어요!', checkedAt: mins(200)
-      },
-      'h3::s10': {
-        status: 'submitted', at: mins(75),
-        memo: 'p.40~41은 조금 헷갈려서 표시해 뒀어요.',
-        photo: 'assets/demo-note-2.svg', feedback: '', checkedAt: null
-      },
-      'h3::s13': {
-        status: 'done', at: mins(260),
-        memo: '다 했습니다.',
-        photo: 'assets/demo-note-3.svg',
-        feedback: '완벽해요 👍 다음에도 이렇게!', checkedAt: mins(180)
-      },
-      'h4::s15': {
-        status: 'done', at: mins(340),
-        memo: '1~20번 풀이 과정까지 다 적었습니다.',
-        photo: 'assets/demo-note-2.svg',
-        feedback: '풀이 과정이 꼼꼼해요.', checkedAt: mins(210)
-      },
-      'h4::s16': {
-        status: 'submitted', at: mins(52),
-        memo: '18번은 모르겠어서 비워 뒀어요.',
-        photo: 'assets/demo-note-3.svg', feedback: '', checkedAt: null
-      },
-      'h4::s17': {
-        status: 'submitted', at: mins(88),
-        memo: '다 풀었습니다.',
-        photo: 'assets/demo-note-1.svg', feedback: '', checkedAt: null
-      },
-      'h4::s20': {
-        status: 'done', at: mins(410),
-        memo: '틀린 문제는 다시 풀어서 옆에 적었어요.',
-        photo: 'assets/demo-note-2.svg',
-        feedback: '틀린 문제 정리까지 최고예요 👍', checkedAt: mins(260)
-      }
-    };
-  }
-
-  function defaultState() {
-    return {
-      v: 1,
-      role: null,
-      me: 's1',
-      cls: 'c1',
-      hwByClass: { c1: 'h1', c2: 'h3', c3: 'h4' },
-      subs: seedSubs()
-    };
-  }
-
-  var state = loadState();
-  var filter = 'all';
   var sheetData = null;
   var closeTimer = null;
   var toastTimer = null;
-
-  function loadState() {
-    try {
-      var raw = localStorage.getItem(STORE_KEY);
-      if (!raw) return defaultState();
-      var s = JSON.parse(raw);
-      if (!s || s.v !== 1 || !s.subs) return defaultState();
-      var base = defaultState();
-      return {
-        v: 1,
-        role: s.role === 'teacher' || s.role === 'student' ? s.role : null,
-        me: STUDENTS[s.me] ? s.me : base.me,
-        cls: CLASSES.some(function (c) { return c.id === s.cls; }) ? s.cls : base.cls,
-        hwByClass: Object.assign({}, base.hwByClass, s.hwByClass || {}),
-        subs: Object.assign({}, s.subs)
-      };
-    } catch (e) {
-      return defaultState();
-    }
-  }
-
-  function save() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(state));
-      return true;
-    } catch (e) {
-      toast('저장 공간이 부족해요. 사진을 더 작은 걸로 다시 시도해 주세요.');
-      return false;
-    }
-  }
+  var refreshTimer = null;
+  var channel = null;
 
   /* ---------------------------------------------------------------- 도우미 */
 
@@ -209,7 +55,9 @@
     sheet: document.getElementById('sheet'),
     toast: document.getElementById('toast'),
     fileCamera: document.getElementById('fileCamera'),
-    fileAlbum: document.getElementById('fileAlbum')
+    fileAlbum: document.getElementById('fileAlbum'),
+    live: document.getElementById('live'),
+    liveText: document.getElementById('liveText')
   };
 
   function esc(s) {
@@ -217,29 +65,7 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
     });
   }
-
-  function key(hwId, sid) { return hwId + '::' + sid; }
-  function HW(id) {
-    for (var i = 0; i < HOMEWORKS.length; i++) if (HOMEWORKS[i].id === id) return HOMEWORKS[i];
-    return HOMEWORKS[0];
-  }
-  function CLS(id) {
-    for (var i = 0; i < CLASSES.length; i++) if (CLASSES[i].id === id) return CLASSES[i];
-    return CLASSES[0];
-  }
-  function subjClass(subject) {
-    return subject === '영어' ? 'eng' : subject === '수학' ? 'math' : subject === '과학' ? 'sci' : '';
-  }
-
-  var AV = ['#2F55F0', '#7C4DFF', '#0E9F6E', '#E2860B', '#E2557B', '#0EA5C6', '#8B5CF6', '#EF6C3B'];
-  function avColor(name) {
-    var h = 0;
-    for (var i = 0; i < name.length; i++) h = (h * 31 + name.codePointAt(i)) >>> 0;
-    return AV[h % AV.length];
-  }
-
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
-
   function fmtDate(d) {
     d = new Date(d);
     return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WEEK[d.getDay()] + ')';
@@ -251,17 +77,22 @@
     return ap + ' ' + h + ':' + pad(d.getMinutes());
   }
   function fmtDateTime(d) { return fmtDate(d) + ' ' + fmtTime(d); }
-
+  function fmtDay(ymd) {
+    if (!ymd) return '';
+    var p = String(ymd).slice(0, 10).split('-');
+    return Number(p[1]) + '월 ' + Number(p[2]) + '일';
+  }
   function sameDay(a, b) {
     return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   }
-
   function relTime(iso) {
+    if (!iso) return '';
     var d = new Date(iso);
+    if (isNaN(d)) return '';
     return sameDay(d, new Date()) ? fmtTime(d) : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + fmtTime(d);
   }
-
   function dday(due) {
+    if (!due) return { text: '마감 없음', cls: '' };
     var t = new Date(); t.setHours(0, 0, 0, 0);
     var d = new Date(due); d.setHours(0, 0, 0, 0);
     var n = Math.round((d - t) / 864e5);
@@ -270,211 +101,312 @@
     if (n === 1) return { text: '내일 마감', cls: 'is-soon' };
     return { text: 'D-' + n, cls: '' };
   }
-
-  function markSVG(s) {
-    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-      '<rect x="4" y="3" width="16" height="18" rx="4" fill="#fff" opacity=".95"/>' +
-      '<path d="M8 8h8M8 12h6" stroke="#3C5EFF" stroke-width="2" stroke-linecap="round"/>' +
-      '<path d="M9 16.4l2 2 4-4.2" stroke="#11B981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '</svg>';
+  function avColor(name) {
+    var h = 0;
+    for (var i = 0; i < String(name).length; i++) h = (h * 31 + String(name).codePointAt(i)) >>> 0;
+    return AV[h % AV.length];
+  }
+  function num(v) { var n = Number(v); return isFinite(n) ? n : null; }
+  function pctOf(sc) {
+    var s = num(sc.score), t = num(sc.total);
+    if (s == null || !t) return null;
+    return Math.round((s / t) * 100);
+  }
+  function avgPct(list) {
+    var arr = list.map(pctOf).filter(function (v) { return v != null; });
+    if (!arr.length) return null;
+    return Math.round(arr.reduce(function (a, b) { return a + b; }, 0) / arr.length);
+  }
+  function localDT(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function todayYMD() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function subjClass(subject) {
+    var s = String(subject || '');
+    if (s.indexOf('국어') >= 0 || s.indexOf('문학') >= 0 || s.indexOf('독서') >= 0 || s.indexOf('화법') >= 0) return '';
+    if (s.indexOf('영어') >= 0) return 'eng';
+    if (s.indexOf('수학') >= 0) return 'math';
+    return 'sci';
+  }
+  function unique(arr) {
+    var out = [];
+    arr.forEach(function (v) { if (v && out.indexOf(v) < 0) out.push(v); });
+    return out;
   }
 
   var ICON_CLOCK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
     '<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/>' +
     '<path d="M12 7.8V12l3 1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-
   var ICON_CAM = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
     '<path d="M4 8.5h2.2l1.2-2h9.2l1.2 2H20a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18v-8A1.5 1.5 0 0 1 4 8.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>' +
     '<circle cx="12" cy="13.4" r="3.4" stroke="currentColor" stroke-width="1.7"/></svg>';
-
   var ICON_ALBUM = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
     '<rect x="3" y="4.5" width="18" height="15" rx="3" stroke="currentColor" stroke-width="1.7"/>' +
     '<circle cx="8.6" cy="9.8" r="1.6" stroke="currentColor" stroke-width="1.7"/>' +
     '<path d="M3.6 17.2l4.6-4.2 3.3 3 3.1-2.7 5.8 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function markSVG(s) {
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<rect x="4" y="3" width="16" height="18" rx="4" fill="#fff" opacity=".95"/>' +
+      '<path d="M8 8h8M8 12h6" stroke="#3C5EFF" stroke-width="2" stroke-linecap="round"/>' +
+      '<path d="M9 16.4l2 2 4-4.2" stroke="#11B981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
+
+  /* ---------------------------------------------------------------- API */
+
+  function rpc(name, args) {
+    return sb.rpc(name, args || {}).then(function (res) {
+      if (res.error) throw new Error(res.error.message || 'rpc-failed');
+      return res.data;
+    });
+  }
+
+  function refresh() {
+    if (S.role === 'teacher' && !S.pin) return Promise.resolve();
+    if (S.role === 'student' && !S.me) return Promise.resolve();
+    if (S.role === 'parent' && !S.parentCode) return Promise.resolve();
+
+    var p;
+    if (S.role === 'teacher') {
+      p = rpc('teacher_data', { p_pin: S.pin }).then(function (d) {
+        if (!d || d.ok !== true) { S.pin = null; sessionStorage.removeItem(LS_PIN); throw new Error('pin'); }
+        S.data = d;
+      });
+    } else if (S.role === 'student') {
+      p = rpc('student_board', { p_student: S.me }).then(function (d) {
+        if (!d || d.ok !== true) throw new Error('not_found');
+        S.data = d;
+      });
+    } else {
+      p = rpc('parent_view', { p_code: S.parentCode }).then(function (d) {
+        S.data = d;
+      });
+    }
+
+    return p.then(function () {
+      S.error = null;
+      S.updatedAt = new Date();
+      render();
+    }).catch(function (e) {
+      if (e.message === 'pin') { render(); toast('선생님 PIN 이 바뀌었어요. 다시 입력해 주세요.'); return; }
+      S.error = e.message;
+      render();
+    });
+  }
+
+  function scheduleRefresh() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(function () { refresh(); }, 450);
+  }
+
+  function loadRoster() {
+    return rpc('student_roster').then(function (d) { S.roster = d || []; render(); })
+      .catch(function () { S.roster = []; render(); });
+  }
+
+  function startRealtime() {
+    if (channel || !sb) return;
+    S.connecting = true;
+    paintLive();
+    channel = sb.channel('kyoyuk-note')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events' }, function () {
+        scheduleRefresh();
+      })
+      .subscribe(function (status) {
+        S.connected = status === 'SUBSCRIBED';
+        S.connecting = !S.connected && status !== 'CLOSED' && status !== 'CHANNEL_ERROR';
+        paintLive();
+        if (S.connected) refresh();
+      });
+  }
+
+  function paintLive() {
+    if (!els.live) return;
+    if (!S.role || S.role === 'parent' && !S.parentCode) { els.live.hidden = true; return; }
+    els.live.hidden = false;
+    els.live.className = 'live' + (S.connected ? ' is-on' : '');
+    els.liveText.textContent = S.connected ? '실시간 연결' : (S.connecting ? '연결 중' : '오프라인');
+  }
+
+  /* ---------------------------------------------------------------- 사진 */
+
+  function shrink(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var max = 1200;
+        var w = img.naturalWidth, h = img.naturalHeight;
+        var sc = Math.min(1, max / Math.max(w, h));
+        w = Math.max(1, Math.round(w * sc));
+        h = Math.max(1, Math.round(h * sc));
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (blob) { blob ? resolve(blob) : reject(new Error('blob')); }, 'image/jpeg', 0.82);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('image-load')); };
+      img.src = url;
+    });
+  }
+
+  function uploadPhoto(blob, sid, aid) {
+    var path = sid + '/' + aid + '-' + Date.now() + '.jpg';
+    return sb.storage.from(CFG.bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: true })
+      .then(function (res) {
+        if (res.error) throw res.error;
+        return sb.storage.from(CFG.bucket).getPublicUrl(path).data.publicUrl;
+      });
+  }
 
   /* ---------------------------------------------------------------- 렌더 */
 
-  function render(opts) {
-    var keep = opts && opts.keepScroll;
+  function render() {
     var y = els.screen.scrollTop;
+    els.app.classList.toggle('is-gate', !S.role);
 
-    els.app.classList.toggle('is-gate', !state.role);
-
-    if (!state.role) {
+    var html = '';
+    if (!S.role) {
       els.roleBtn.hidden = true;
-      els.screen.innerHTML = gateHTML();
+      html = gateHTML();
+    } else if (S.role === 'teacher') {
+      els.roleBtn.hidden = false;
+      els.roleBtn.textContent = '나가기';
+      html = S.pin ? teacherHTML() : pinHTML();
+    } else if (S.role === 'student') {
+      els.roleBtn.hidden = false;
+      els.roleBtn.textContent = '학생 바꾸기';
+      html = S.me ? studentHTML() : studentPickerHTML();
     } else {
       els.roleBtn.hidden = false;
-      els.roleBtn.textContent = state.role === 'teacher' ? '학생 화면' : '선생님 화면';
-      els.screen.innerHTML = state.role === 'teacher' ? teacherHTML() : studentHTML();
+      els.roleBtn.textContent = '나가기';
+      html = parentHTML();
     }
 
-    els.screen.scrollTop = keep ? y : 0;
+    els.screen.innerHTML = html;
+    els.screen.scrollTop = y;
+    paintLive();
   }
+
+  /* ---------- 시작 화면 ---------- */
 
   function gateHTML() {
     return '' +
       '<section class="gate">' +
       '<div class="gate-mark">' + markSVG(46) + '</div>' +
       '<h1 class="gate-title">교육노트</h1>' +
-      '<p class="gate-sub">숙제 제출부터 검사까지,<br>한 화면에서 끝내세요.</p>' +
+      '<p class="gate-sub">숙제 제출·검사부터<br>과목별 시험 점수까지 한 곳에서.</p>' +
       '<div class="gate-actions">' +
-      '<button class="btn btn-primary btn-lg" data-action="role" data-role="teacher">선생님으로 시작</button>' +
-      '<button class="btn btn-ghost btn-lg" data-action="role" data-role="student">학생으로 시작</button>' +
+      '<button class="btn btn-primary btn-lg" data-action="role" data-role="student">학생으로 시작</button>' +
+      '<button class="btn btn-ghost btn-lg" data-action="role" data-role="teacher">선생님으로 시작</button>' +
+      '<button class="btn btn-ghost btn-lg" data-action="role" data-role="parent">학부모로 시작 <span class="muted-sm">(자녀 코드)</span></button>' +
       '</div>' +
-      '<p class="gate-note">체험용 데모예요 · 입력한 내용은 이 기기에만 저장됩니다</p>' +
+      '<p class="gate-note">실시간 저장 · Supabase</p>' +
       '</section>';
   }
 
-  /* ---------- 학생 화면 ---------- */
-
-  function studentHTML() {
-    var name = STUDENTS[state.me];
-    var myClasses = CLASSES.filter(function (c) { return c.students.indexOf(state.me) >= 0; });
-    var items = HOMEWORKS.filter(function (h) {
-      return myClasses.some(function (c) { return c.id === h.classId; });
-    });
-
-    var subbed = items.filter(function (h) { return !!state.subs[key(h.id, state.me)]; });
-    var checked = items.filter(function (h) {
-      var s = state.subs[key(h.id, state.me)];
-      return s && (s.status === 'done' || s.status === 'redo');
-    });
-
-    var cards = items.map(function (h) { return studentCard(h); }).join('');
-
+  function pinHTML() {
     return '' +
-      '<div class="hero">' +
-      '<p class="eyebrow">' + esc(fmtDate(new Date())) + '</p>' +
-      '<div class="hero-row">' +
-      '<h1>오늘의 숙제</h1>' +
-      '<button class="who" data-action="open-who">' +
-      '<span class="avatar sm" style="--av:' + avColor(name) + '">' + esc(name.charAt(0)) + '</span>' +
-      esc(name) + '<svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M7 10l5 5 5-5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-      '</button>' +
-      '</div>' +
-      '<div class="stats3">' +
-      '<div class="st"><b>' + items.length + '</b><span>내 숙제</span></div>' +
-      '<div class="st"><b>' + subbed.length + '</b><span>제출</span></div>' +
-      '<div class="st"><b>' + checked.length + '</b><span>검사 완료</span></div>' +
-      '</div>' +
-      '</div>' +
-      (items.length ? cards : emptyBox('🌤', '오늘은 숙제가 없어요.<br>내일 다시 확인해 주세요!')) +
-      footHTML();
+      '<section class="gate">' +
+      '<div class="gate-mark">' + markSVG(46) + '</div>' +
+      '<h1 class="gate-title">선생님 화면</h1>' +
+      '<p class="gate-sub">PIN 을 입력해 주세요.</p>' +
+      '<form class="pin-box" data-form="pin">' +
+      '<input type="password" inputmode="numeric" autocomplete="off" id="pinInput" placeholder="••••" maxlength="12" aria-label="선생님 PIN">' +
+      '<button class="btn btn-primary btn-block" type="submit">들어가기</button>' +
+      '</form>' +
+      '<p class="gate-note">처음 PIN 은 1234 입니다.</p>' +
+      '</section>';
   }
 
-  function studentCard(hw) {
-    var cls = CLS(hw.classId);
-    var sub = state.subs[key(hw.id, state.me)];
-    var st = sub ? sub.status : 'none';
-    var dd = dday(hw.due);
-
-    var cardCls = st === 'done' ? 'is-done' : st === 'redo' ? 'is-redo' : st === 'none' ? 'is-todo' : '';
-
-    var foot;
-    if (st === 'none') {
-      foot = '<span class="badge badge-todo">미제출</span>' +
-        '<button class="btn btn-primary btn-sm" data-action="open-submit" data-hw="' + hw.id + '">숙제 제출하기</button>';
-    } else if (st === 'submitted') {
-      foot = '<span class="badge badge-sub"><span class="dot"></span>제출 완료</span>' +
-        '<button class="btn btn-soft btn-sm" data-action="open-submit" data-hw="' + hw.id + '">다시 제출</button>';
-    } else if (st === 'done') {
-      foot = '<span class="badge badge-done">완료 👍</span>' +
-        '<button class="btn btn-soft btn-sm" data-action="open-submit" data-hw="' + hw.id + '">다시 제출</button>';
-    } else {
-      foot = '<span class="badge badge-redo">보완 필요</span>' +
-        '<button class="btn btn-warn btn-sm" data-action="open-submit" data-hw="' + hw.id + '">다시 제출하기</button>';
-    }
-
-    var fb = '';
-    if ((st === 'done' || st === 'redo') && sub && sub.feedback) {
-      fb = '<div class="fb ' + (st === 'done' ? 'fb-done' : 'fb-redo') + '">' +
-        '<span class="fb-label">선생님 피드백</span><p>' + esc(sub.feedback) + '</p></div>';
-    }
-
-    return '' +
-      '<article class="card hw ' + cardCls + '">' +
-      '<div class="hw-top">' +
-      '<span class="subj ' + subjClass(cls.subject) + '">' + esc(cls.subject) + '</span>' +
-      '<span class="classname">' + esc(cls.name) + '</span>' +
-      '<span class="dday ' + dd.cls + '">' + dd.text + '</span>' +
-      '</div>' +
-      '<h2 class="hw-title">' + esc(hw.title) + '</h2>' +
-      '<p class="hw-range">' + esc(hw.range) + '</p>' +
-      '<div class="hw-due">' +
-      '<span class="due-left">' + ICON_CLOCK + '마감 ' + esc(fmtDateTime(hw.due)) + '</span>' +
-      (sub ? '<span class="due-right">' + esc(relTime(sub.at)) + ' 제출</span>' : '') +
-      '</div>' +
-      '<div class="hw-foot">' + foot + '</div>' +
-      fb +
-      '</article>';
-  }
-
-  /* ---------- 선생님 화면 ---------- */
+  /* ---------- 선생님 ---------- */
 
   function teacherHTML() {
-    var cls = CLS(state.cls);
-    var hws = HOMEWORKS.filter(function (h) { return h.classId === cls.id; });
-    var hwId = state.hwByClass[cls.id] || (hws[0] && hws[0].id);
-    var hw = null;
-    for (var i = 0; i < hws.length; i++) if (hws[i].id === hwId) hw = hws[i];
-    if (!hw) hw = hws[0];
+    var d = S.data;
+    if (!d) return loadingHTML('선생님 데이터를 불러오는 중…');
 
-    var rows = cls.students.map(function (sid) {
-      return { sid: sid, name: STUDENTS[sid], sub: state.subs[key(hw.id, sid)] };
-    });
+    var classes = unique(d.students.map(function (s) { return s.class_name; }));
+    if (!S.cls || classes.indexOf(S.cls) < 0) S.cls = classes[0] || '';
 
-    var total = rows.length;
-    var subCount = rows.filter(function (r) { return !!r.sub; }).length;
-    var checked = rows.filter(function (r) { return r.sub && (r.sub.status === 'done' || r.sub.status === 'redo'); }).length;
-    var missing = total - subCount;
-    var pct = total ? Math.round((subCount / total) * 100) : 0;
-
-    var shown = rows.filter(function (r) {
-      if (filter === 'submitted') return !!r.sub;
-      if (filter === 'missing') return !r.sub;
-      if (filter === 'checked') return r.sub && (r.sub.status === 'done' || r.sub.status === 'redo');
-      return true;
-    });
-
-    var dd = dday(hw.due);
-
-    var listHTML = shown.length
-      ? shown.map(function (r) { return studentRow(hw, r); }).join('')
-      : emptyBox(filter === 'missing' ? '🎉' : filter === 'checked' ? '🖊' : '🔍',
-        filter === 'missing' ? '미제출 학생이 없어요.<br>모두 제출했습니다!' :
-          filter === 'checked' ? '아직 검사한 제출물이 없어요.<br>학생을 눌러 도장을 찍어 보세요.' :
-            '해당하는 학생이 없어요.');
+    var tabs = [
+      ['homework', '숙제 검사'],
+      ['scores', '시험 점수'],
+      ['manage', '과제·학생 관리']
+    ];
 
     return '' +
       '<div class="hero">' +
       '<p class="eyebrow">' + esc(fmtDate(new Date())) + ' · 선생님</p>' +
-      '<div class="hero-row"><h1>숙제 검사</h1></div>' +
+      '<div class="hero-row"><h1>숙제 검사</h1>' +
+      '<button class="who" data-action="change-pin">PIN 변경</button></div>' +
       '</div>' +
-
       '<div class="chips-scroll">' +
-      CLASSES.map(function (c) {
-        return '<button class="cchip ' + (c.id === cls.id ? 'on' : '') + '" data-action="set-class" data-id="' + c.id + '">' +
-          esc(c.name) + '</button>';
+      classes.map(function (c) {
+        return '<button class="cchip ' + (c === S.cls ? 'on' : '') + '" data-action="set-class" data-id="' + esc(c) + '">' + esc(c) + '</button>';
       }).join('') +
       '</div>' +
+      '<div class="seg">' +
+      tabs.map(function (t) {
+        return '<button class="seg-btn ' + (S.tab === t[0] ? 'on' : '') + '" data-action="set-tab" data-id="' + t[0] + '">' + t[1] + '</button>';
+      }).join('') +
+      '</div>' +
+      (S.tab === 'homework' ? teacherHomeworkHTML(d) : S.tab === 'scores' ? teacherScoresHTML(d) : teacherManageHTML(d)) +
+      footHTML();
+  }
 
-      (hws.length > 1
-        ? '<div class="hw-pills">' + hws.map(function (h) {
-          return '<button class="pill ' + (h.id === hw.id ? 'on' : '') + '" data-action="set-hw" data-id="' + h.id + '">' +
-            esc(h.short) + '</button>';
-        }).join('') + '</div>'
-        : '') +
+  function teacherHomeworkHTML(d) {
+    var cls = S.cls;
+    var hws = d.assignments.filter(function (a) { return a.class_name === cls; });
+    if (!hws.length) {
+      return emptyBox('📓', '이 반에는 아직 과제가 없어요.<br><b>과제·학생 관리</b>에서 새 과제를 추가해 주세요.');
+    }
+    var hwId = S.hw && hws.some(function (h) { return h.id === S.hw; }) ? S.hw : hws[0].id;
+    S.hw = hwId;
+    var hw = hws.filter(function (h) { return h.id === hwId; })[0];
+
+    var students = d.students.filter(function (s) { return s.class_name === cls; });
+    var subsByStudent = {};
+    d.submissions.filter(function (x) { return x.assignment_id === hw.id; }).forEach(function (x) {
+      subsByStudent[x.student_id] = x;
+    });
+
+    var rows = students.map(function (s) { return { sid: s.id, name: s.name, sub: subsByStudent[s.id] || null }; });
+    var total = rows.length;
+    var subCount = rows.filter(function (r) { return !!r.sub; }).length;
+    var checked = rows.filter(function (r) { return r.sub && r.sub.check_status === 'checked'; }).length;
+    var missing = total - subCount;
+    var pct = total ? Math.round((subCount / total) * 100) : 0;
+
+    var shown = rows.filter(function (r) {
+      if (S.filter === 'submitted') return !!r.sub;
+      if (S.filter === 'missing') return !r.sub;
+      if (S.filter === 'checked') return r.sub && r.sub.check_status !== 'pending';
+      return true;
+    });
+
+    var dd = dday(hw.due_at);
+
+    return '' +
+      (hws.length > 1 ? '<div class="hw-pills">' + hws.map(function (h) {
+        return '<button class="pill ' + (h.id === hw.id ? 'on' : '') + '" data-action="set-hw" data-id="' + h.id + '">' +
+          esc(h.short || h.title) + '</button>';
+      }).join('') + '</div>' : '') +
 
       '<section class="card assign">' +
       '<div class="assign-top">' +
-      '<span class="subj ' + subjClass(cls.subject) + '">' + esc(cls.subject) + '</span>' +
-      '<span class="classname">' + esc(cls.level) + ' · ' + esc(cls.name) + '</span>' +
+      '<span class="subj ' + subjClass(hw.subject) + '">' + esc(hw.subject) + '</span>' +
+      '<span class="classname">' + esc(hw.school || '') + (hw.school ? ' · ' : '') + esc(hw.class_name) + '</span>' +
       '<span class="dday ' + dd.cls + '" style="margin-left:auto">' + dd.text + '</span>' +
       '</div>' +
       '<h2>' + esc(hw.title) + '</h2>' +
-      '<p class="range">' + esc(hw.range) + '</p>' +
-      '<div class="assign-meta">' + ICON_CLOCK + '마감 ' + esc(fmtDateTime(hw.due)) + '</div>' +
+      (hw.range_text ? '<p class="range">' + esc(hw.range_text) + '</p>' : '') +
+      '<div class="assign-meta">' + ICON_CLOCK + '마감 ' + esc(hw.due_at ? fmtDateTime(hw.due_at) : '없음') + '</div>' +
       '<div class="progress"><span style="width:' + pct + '%"></span></div>' +
       '<p class="progress-cap">' + total + '명 중 ' + subCount + '명 제출 · ' + checked + '명 검사 완료</p>' +
       '</section>' +
@@ -487,49 +419,317 @@
       '</div>' +
 
       '<div class="list-head"><h2>학생별 현황</h2><span>' + shown.length + '명</span></div>' +
-      '<div class="rows">' + listHTML + '</div>' +
-      footHTML();
+      '<div class="rows">' + (shown.length ? shown.map(function (r) { return studentRow(hw, r); }).join('') :
+        emptyBox('🔍', '해당하는 학생이 없어요.')) + '</div>';
   }
 
   function tileHTML(f, n, label, cls) {
-    return '<button class="tile ' + cls + ' ' + (filter === f ? 'on' : '') + '" data-action="filter" data-f="' + f + '">' +
+    return '<button class="tile ' + cls + ' ' + (S.filter === f ? 'on' : '') + '" data-action="filter" data-f="' + f + '">' +
       '<b>' + n + '</b><span>' + label + '</span></button>';
   }
 
   function studentRow(hw, r) {
-    var sub = r.sub;
-    var badge, subText;
+    var sub = r.sub, badge, subText;
     if (!sub) {
       badge = '<span class="badge badge-todo">미제출</span>';
       subText = '아직 제출 전';
-    } else if (sub.status === 'done') {
-      badge = '<span class="badge badge-done">완료 👍</span>';
-      subText = relTime(sub.at) + ' 제출 · 도장 완료';
-    } else if (sub.status === 'redo') {
+    } else if (sub.check_status === 'checked') {
+      badge = '<span class="badge badge-done">검사 완료</span>';
+      subText = relTime(sub.submitted_at) + ' 제출';
+    } else if (sub.check_status === 'redo') {
       badge = '<span class="badge badge-redo">보완 필요</span>';
-      subText = relTime(sub.at) + ' 제출 · 보완 요청';
+      subText = relTime(sub.submitted_at) + ' 제출';
     } else {
-      badge = '<span class="badge badge-sub">제출</span>';
-      subText = relTime(sub.at) + ' 제출';
+      badge = '<span class="badge badge-sub">검사 대기</span>';
+      subText = relTime(sub.submitted_at) + ' 제출';
     }
 
-    return '<button class="row" data-action="open-check" data-hw="' + hw.id + '" data-sid="' + r.sid + '">' +
+    return '<button class="row" data-action="open-check" data-sid="' + r.sid + '">' +
       '<span class="avatar" style="--av:' + avColor(r.name) + '">' + esc(r.name.charAt(0)) + '</span>' +
-      '<span class="row-main">' +
-      '<span class="row-name">' + esc(r.name) + '</span>' +
-      '<span class="row-sub">' + esc(subText) + '</span>' +
-      '</span>' + badge +
-      '</button>';
+      '<span class="row-main"><span class="row-name">' + esc(r.name) + '</span>' +
+      '<span class="row-sub">' + esc(subText) + '</span></span>' + badge + '</button>';
   }
+
+  function teacherScoresHTML(d) {
+    var cls = S.cls;
+    var students = d.students.filter(function (s) { return s.class_name === cls; });
+    if (!students.length) return emptyBox('👥', '이 반에는 아직 학생이 없어요.<br><b>과제·학생 관리</b>에서 학생을 추가해 주세요.');
+
+    var byStudent = {};
+    d.scores.forEach(function (sc) { (byStudent[sc.student_id] = byStudent[sc.student_id] || []).push(sc); });
+
+    var rows = students.map(function (s) {
+      var list = byStudent[s.id] || [];
+      return '' +
+        '<button class="row" data-action="open-scores" data-sid="' + s.id + '">' +
+        '<span class="avatar" style="--av:' + avColor(s.name) + '">' + esc(s.name.charAt(0)) + '</span>' +
+        '<span class="row-main">' +
+        '<span class="row-name">' + esc(s.name) + '</span>' +
+        '<span class="row-sub">' + (list.length ? list.length + '회 응시 · 평균 ' + avgPct(list) + '점' : '기록 없음') + '</span>' +
+        '</span>' +
+        '<span class="badge badge-soft">' + (list.length ? (list[0].subject + ' ' + (num(list[0].score) == null ? '-' : num(list[0].score))) : '점수 추가') + '</span>' +
+        '</button>';
+    }).join('');
+
+    return '<div class="list-head"><h2>학생별 시험 점수</h2><span>' + students.length + '명</span></div>' +
+      '<div class="rows">' + rows + '</div>';
+  }
+
+  function teacherManageHTML(d) {
+    var classes = unique(d.students.map(function (s) { return s.class_name; }));
+    var byClass = {};
+    d.students.forEach(function (s) { (byClass[s.class_name] = byClass[s.class_name] || []).push(s); });
+
+    return '' +
+      '<div class="grid2">' +
+      '<button class="btn btn-primary" data-action="open-assign-form">+ 새 과제</button>' +
+      '<button class="btn btn-soft" data-action="open-student-form">+ 학생 추가</button>' +
+      '</div>' +
+
+      '<div class="list-head"><h2>학부모 열람 링크</h2><span>' + d.students.length + '명</span></div>' +
+      '<p class="hint" style="margin:-4px 2px 10px">학부모님께 링크를 보내면 자녀의 제출·검사·점수만 보입니다. 다른 학생은 보이지 않아요.</p>' +
+      classes.map(function (c) {
+        return '<div class="card manage-card">' +
+          '<div class="assign-top"><span class="classname">' + esc(c) + ' · ' + byClass[c].length + '명</span></div>' +
+          byClass[c].map(function (s) {
+            return '<div class="linkrow">' +
+              '<span class="linkrow-name">' + esc(s.name) + '</span>' +
+              '<code class="code">' + esc(s.parent_code) + '</code>' +
+              '<button class="icon-btn2" data-action="copy-parent" data-code="' + esc(s.parent_code) + '">링크 복사</button>' +
+              '</div>';
+          }).join('') +
+          '</div>';
+      }).join('') +
+
+      '<div class="list-head"><h2>과제</h2><span>' + d.assignments.length + '개</span></div>' +
+      '<div class="rows">' + (d.assignments.length ? d.assignments.map(function (a) {
+        return '<div class="row row-static">' +
+          '<span class="row-main"><span class="row-name">' + esc(a.title) + '</span>' +
+          '<span class="row-sub">' + esc(a.class_name) + ' · 마감 ' + esc(a.due_at ? fmtDateTime(a.due_at) : '없음') + '</span></span>' +
+          '<button class="icon-btn2 danger" data-action="del-assign" data-id="' + a.id + '">삭제</button>' +
+          '</div>';
+      }).join('') : emptyBox('📓', '등록된 과제가 없어요.')) + '</div>' +
+      '<p class="hint" style="margin:10px 2px">반은 학생을 추가할 때 만들어집니다. 학생을 지우면 그 학생의 제출·점수도 함께 지워져요.</p>';
+  }
+
+  /* ---------- 학생 ---------- */
+
+  function studentPickerHTML() {
+    if (!S.roster) return loadingHTML('학생 목록을 불러오는 중…');
+    if (!S.roster.length) return emptyBox('👥', '등록된 학생이 아직 없어요.<br>선생님께 학생 등록을 요청해 주세요.');
+
+    var classes = unique(S.roster.map(function (s) { return s.class_name; }));
+    if (!S.cls || classes.indexOf(S.cls) < 0) S.cls = classes[0];
+
+    var list = S.roster.filter(function (s) { return s.class_name === S.cls; });
+
+    return '' +
+      '<div class="hero"><p class="eyebrow">학생</p><div class="hero-row"><h1>내 이름 선택</h1></div>' +
+      '<p class="hero-note">같은 반 이름을 눌러 주세요.</p></div>' +
+      '<div class="chips-scroll">' + classes.map(function (c) {
+        return '<button class="cchip ' + (c === S.cls ? 'on' : '') + '" data-action="set-pick-class" data-id="' + esc(c) + '">' + esc(c) + '</button>';
+      }).join('') + '</div>' +
+      '<div class="pick-list">' + list.map(function (s) {
+        return '<button class="pick" data-action="pick-me" data-id="' + s.id + '">' +
+          '<span class="avatar" style="--av:' + avColor(s.name) + '">' + esc(s.name.charAt(0)) + '</span>' +
+          '<span class="pick-main"><span class="pick-name">' + esc(s.name) + '</span>' +
+          '<span class="pick-sub">' + esc(s.school || '') + (s.school ? ' · ' : '') + esc(s.class_name) + '</span></span>' +
+          '</button>';
+      }).join('') + '</div>';
+  }
+
+  function studentHTML() {
+    var d = S.data;
+    if (!d) return loadingHTML('내 숙제를 불러오는 중…');
+    var st = d.student;
+    var items = d.assignments || [];
+    var byAssign = {};
+    (d.submissions || []).forEach(function (x) { byAssign[x.assignment_id] = x; });
+
+    var subbed = items.filter(function (a) { return !!byAssign[a.id]; });
+    var checked = items.filter(function (a) { return byAssign[a.id] && byAssign[a.id].check_status !== 'pending'; });
+    var scores = d.scores || [];
+    var avg = avgPct(scores);
+
+    return '' +
+      '<div class="hero">' +
+      '<p class="eyebrow">' + esc(fmtDate(new Date())) + ' · ' + esc(st.class_name) + '</p>' +
+      '<div class="hero-row"><h1>' + esc(st.name) + '</h1>' +
+      '<button class="who" data-action="change-me"><span class="avatar sm" style="--av:' + avColor(st.name) + '">' + esc(st.name.charAt(0)) + '</span>변경</button></div>' +
+      '<div class="stats3">' +
+      '<div class="st"><b>' + items.length + '</b><span>내 숙제</span></div>' +
+      '<div class="st"><b>' + subbed.length + '</b><span>제출</span></div>' +
+      '<div class="st"><b>' + (avg == null ? '-' : avg) + '</b><span>점수 평균</span></div>' +
+      '</div></div>' +
+
+      (items.length ? items.map(function (a) { return studentCard(a, byAssign[a.id]); }).join('') :
+        emptyBox('🌤', '지금은 숙제가 없어요.')) +
+
+      scoreSectionHTML(scores, '내 시험 점수') +
+      footHTML();
+  }
+
+  function studentCard(hw, sub) {
+    var dd = dday(hw.due_at);
+    var cs = !sub ? 'is-todo' : sub.check_status === 'checked' ? 'is-done' : sub.check_status === 'redo' ? 'is-redo' : '';
+
+    var foot;
+    if (!sub) {
+      foot = '<span class="badge badge-todo">미제출</span>' +
+        '<button class="btn btn-primary btn-sm" data-action="open-submit" data-id="' + hw.id + '">숙제 제출하기</button>';
+    } else if (sub.check_status === 'checked') {
+      foot = '<span class="badge badge-done">검사 완료</span>' +
+        '<button class="btn btn-soft btn-sm" data-action="open-submit" data-id="' + hw.id + '">다시 제출</button>';
+    } else if (sub.check_status === 'redo') {
+      foot = '<span class="badge badge-redo">보완 필요</span>' +
+        '<button class="btn btn-warn btn-sm" data-action="open-submit" data-id="' + hw.id + '">다시 제출</button>';
+    } else {
+      foot = '<span class="badge badge-sub"><span class="dot"></span>제출 완료</span>' +
+        '<button class="btn btn-soft btn-sm" data-action="open-submit" data-id="' + hw.id + '">다시 제출</button>';
+    }
+
+    var fb = '';
+    if (sub && sub.check_status !== 'pending' && sub.feedback) {
+      fb = '<div class="fb ' + (sub.check_status === 'checked' ? 'fb-done' : 'fb-redo') + '">' +
+        '<span class="fb-label">선생님 피드백</span><p>' + esc(sub.feedback) + '</p></div>';
+    }
+
+    return '' +
+      '<article class="card hw ' + cs + '">' +
+      '<div class="hw-top">' +
+      '<span class="subj ' + subjClass(hw.subject) + '">' + esc(hw.subject) + '</span>' +
+      '<span class="classname">' + esc(hw.class_name) + '</span>' +
+      '<span class="dday ' + dd.cls + '">' + dd.text + '</span>' +
+      '</div>' +
+      '<h2 class="hw-title">' + esc(hw.title) + '</h2>' +
+      (hw.range_text ? '<p class="hw-range">' + esc(hw.range_text) + '</p>' : '') +
+      '<div class="hw-due">' +
+      '<span class="due-left">' + ICON_CLOCK + '마감 ' + esc(hw.due_at ? fmtDateTime(hw.due_at) : '없음') + '</span>' +
+      (sub ? '<span class="due-right">' + esc(relTime(sub.submitted_at)) + ' 제출</span>' : '') +
+      '</div>' +
+      '<div class="hw-foot">' + foot + '</div>' + fb +
+      '</article>';
+  }
+
+  function scoreSectionHTML(scores, title) {
+    if (!scores || !scores.length) {
+      return '<div class="list-head"><h2>' + esc(title) + '</h2></div>' +
+        emptyBox('📊', '아직 등록된 시험 점수가 없어요.');
+    }
+    var avg = avgPct(scores);
+    return '<div class="list-head"><h2>' + esc(title) + '</h2><span>' + (avg == null ? '' : '평균 ' + avg + '점') + '</span></div>' +
+      '<div class="card score-list">' + scores.map(function (s) {
+        var p = pctOf(s);
+        var tone = p == null ? '' : p >= 90 ? 'is-high' : p >= 75 ? 'is-mid' : 'is-low';
+        return '<div class="score-row">' +
+          '<div class="score-top">' +
+          '<span class="subj ' + subjClass(s.subject) + '">' + esc(s.subject) + '</span>' +
+          '<span class="score-name">' + esc(s.exam_name) + '</span>' +
+          '<span class="score-val ' + tone + '">' +
+          (num(s.score) == null ? '-' : num(s.score)) +
+          '<i>/' + (num(s.total) == null ? 100 : num(s.total)) + '</i></span>' +
+          '</div>' +
+          '<div class="score-bar ' + tone + '"><span style="width:' + (p == null ? 0 : Math.max(2, p)) + '%"></span></div>' +
+          '<div class="score-meta"><span>' + esc(fmtDay(s.exam_date)) + '</span>' +
+          (p == null ? '' : '<span>' + p + '점</span>') + '</div>' +
+          (s.comment ? '<p class="score-comment">' + esc(s.comment) + '</p>' : '') +
+          '</div>';
+      }).join('') + '</div>';
+  }
+
+  /* ---------- 학부모 ---------- */
+
+  function parentHTML() {
+    if (!S.parentCode) {
+      return '' +
+        '<section class="gate">' +
+        '<div class="gate-mark">' + markSVG(46) + '</div>' +
+        '<h1 class="gate-title">학부모 열람</h1>' +
+        '<p class="gate-sub">자녀의 열람 코드를 입력해 주세요.<br>선생님이 보내 드린 링크로 들어오시면 바로 열립니다.</p>' +
+        '<form class="pin-box" data-form="parent">' +
+        '<input type="text" id="parentInput" placeholder="예: ABCD-2345" autocomplete="off" autocapitalize="characters" aria-label="자녀 열람 코드">' +
+        '<button class="btn btn-primary btn-block" type="submit">열람하기</button>' +
+        '</form>' +
+        '<p class="gate-note">다른 학생의 정보는 보이지 않습니다.</p>' +
+        '</section>';
+    }
+
+    var d = S.data;
+    if (!d) return loadingHTML(S.error ? '코드를 확인하지 못했어요.' : '자녀 정보를 불러오는 중…');
+
+    if (d.ok !== true) {
+      return '' +
+        '<section class="gate">' +
+        '<div class="gate-mark">' + markSVG(46) + '</div>' +
+        '<h1 class="gate-title">코드를 확인해 주세요</h1>' +
+        '<p class="gate-sub">일치하는 학생이 없어요.<br>선생님께 받은 링크나 코드를 다시 확인해 주세요.</p>' +
+        '<button class="btn btn-ghost btn-block" data-action="reset-parent">코드 다시 입력</button>' +
+        '</section>';
+    }
+
+    var st = d.student;
+    var items = d.assignments || [];
+    var subs = {};
+    (d.submissions || []).forEach(function (x) { subs[x.assignment_id] = x; });
+    var scores = d.scores || [];
+
+    var submitted = items.filter(function (a) { return !!subs[a.id]; }).length;
+    var checked = items.filter(function (a) { return subs[a.id] && subs[a.id].check_status !== 'pending'; }).length;
+    var avg = avgPct(scores);
+
+    var rows = items.map(function (a) {
+      var sub = subs[a.id];
+      var badge, detail = '';
+      if (!sub) {
+        badge = '<span class="badge badge-todo">미제출</span>';
+      } else if (sub.check_status === 'checked') {
+        badge = '<span class="badge badge-done">검사 완료</span>';
+        detail = '<div class="p-detail">' + esc(fmtDateTime(sub.submitted_at)) + ' 제출 · 검사 ' + esc(relTime(sub.checked_at)) + '</div>' +
+          (sub.feedback ? '<div class="fb fb-done"><span class="fb-label">선생님 피드백</span><p>' + esc(sub.feedback) + '</p></div>' : '');
+      } else if (sub.check_status === 'redo') {
+        badge = '<span class="badge badge-redo">보완 필요</span>';
+        detail = '<div class="p-detail">' + esc(fmtDateTime(sub.submitted_at)) + ' 제출</div>' +
+          (sub.feedback ? '<div class="fb fb-redo"><span class="fb-label">선생님 피드백</span><p>' + esc(sub.feedback) + '</p></div>' : '');
+      } else {
+        badge = '<span class="badge badge-sub">검사 대기</span>';
+        detail = '<div class="p-detail">' + esc(fmtDateTime(sub.submitted_at)) + ' 제출</div>';
+      }
+
+      return '<div class="p-row">' +
+        '<div class="p-head"><span class="p-title">' + esc(a.title) + '</span>' + badge + '</div>' +
+        '<div class="p-meta">마감 ' + esc(a.due_at ? fmtDateTime(a.due_at) : '없음') + '</div>' +
+        detail + '</div>';
+    }).join('');
+
+    return '' +
+      '<div class="hero">' +
+      '<p class="eyebrow">' + esc(st.school || '') + (st.school ? ' · ' : '') + esc(st.class_name) + '</p>' +
+      '<div class="hero-row"><h1>' + esc(st.name) + ' 학부모님</h1></div>' +
+      '<div class="stats3">' +
+      '<div class="st"><b>' + submitted + '/' + items.length + '</b><span>제출</span></div>' +
+      '<div class="st"><b>' + checked + '</b><span>검사 완료</span></div>' +
+      '<div class="st"><b>' + (avg == null ? '-' : avg) + '</b><span>점수 평균</span></div>' +
+      '</div></div>' +
+
+      '<div class="list-head"><h2>숙제 제출·검사</h2></div>' +
+      (items.length ? '<div class="card p-list">' + rows + '</div>' : emptyBox('🌤', '등록된 숙제가 없어요.')) +
+
+      scoreSectionHTML(scores, '시험 점수') +
+
+      '<p class="hint" style="margin:14px 2px 0">읽기 전용 화면입니다. 제출·수정은 학생 또는 선생님 화면에서 합니다.</p>';
+  }
+
+  /* ---------------------------------------------------------------- 공용 조각 */
 
   function emptyBox(ico, text) {
     return '<div class="empty"><div class="empty-ico">' + ico + '</div><p>' + text + '</p></div>';
   }
-
+  function loadingHTML(msg) {
+    return '<div class="loading"><span class="spin"></span><p>' + esc(msg) + '</p></div>';
+  }
   function footHTML() {
     return '<div class="foot">' +
-      '<button class="text-btn" data-action="reset">데모 데이터 초기화</button>' +
-      '<p class="foot-note">입력한 내용은 이 기기에만 저장돼요 · 체험용 프로토타입</p>' +
+      '<p class="foot-note">' + (S.updatedAt ? '마지막 갱신 ' + esc(fmtTime(S.updatedAt)) : '') + ' · Supabase 실시간</p>' +
       '</div>';
   }
 
@@ -546,10 +746,8 @@
       els.sheet.classList.add('open');
     });
   }
-
   function closeSheet() {
     if (!sheetData) return;
-    syncFields();
     sheetData = null;
     els.backdrop.classList.remove('open');
     els.sheet.classList.remove('open');
@@ -560,37 +758,49 @@
       closeTimer = null;
     }, 300);
   }
-
   function drawSheet() {
     if (!sheetData) return;
-    var html;
+    var html = '';
     if (sheetData.kind === 'submit') html = submitSheetHTML();
     else if (sheetData.kind === 'check') html = checkSheetHTML();
-    else if (sheetData.kind === 'who') html = whoSheetHTML();
-    else if (sheetData.kind === 'reset') html = resetSheetHTML();
+    else if (sheetData.kind === 'scores') html = scoresSheetHTML();
+    else if (sheetData.kind === 'assign-form') html = assignFormHTML();
+    else if (sheetData.kind === 'student-form') html = studentFormHTML();
+    else if (sheetData.kind === 'pin') html = pinSheetHTML();
     els.sheet.innerHTML = html;
   }
-
   function grab() { return '<div class="sheet-grab"></div>'; }
   function closeBtn() {
     return '<button class="icon-btn" data-action="close-sheet" aria-label="닫기">' +
-      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>' +
-      '</button>';
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>';
+  }
+  function findAssign(id) {
+    var list = (S.data && S.data.assignments) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function findStudent(id) {
+    var list = (S.data && S.data.students) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
   }
 
   function submitSheetHTML() {
-    var hw = HW(sheetData.hwId);
-    var cls = CLS(hw.classId);
-    var sub = state.subs[key(hw.id, state.me)];
+    var hw = findAssign(sheetData.hwId);
+    if (!hw) return grab() + '<div class="sheet-body">' + emptyBox('❓', '과제를 찾지 못했어요.') + '</div>';
+    var sub = null;
+    ((S.data && S.data.submissions) || []).forEach(function (x) { if (x.assignment_id === hw.id) sub = x; });
 
     var upload;
     if (sheetData.photo) {
-      upload = '<div class="shot">' +
-        '<img src="' + esc(sheetData.photo) + '" alt="첨부한 숙제 사진">' +
+      upload = '<div class="shot"><img src="' + esc(sheetData.photo) + '" alt="첨부한 숙제 사진">' +
         '<button class="shot-change" data-action="pick-photo" data-mode="album">사진 바꾸기</button>' +
         '<button class="shot-x" data-action="clear-photo" aria-label="사진 삭제">' +
-        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>' +
-        '</button></div>';
+        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div>';
+    } else if (sheetData.existingPhoto) {
+      upload = '<div class="shot"><img src="' + esc(sheetData.existingPhoto) + '" alt="지난번에 낸 숙제 사진">' +
+        '<span class="shot-tag">지난 사진</span>' +
+        '<button class="shot-change" data-action="pick-photo" data-mode="album">사진 바꾸기</button></div>';
     } else {
       upload = '<div class="up-grid">' +
         '<button class="up-btn" data-action="pick-photo" data-mode="camera">' + ICON_CAM + '사진 찍기</button>' +
@@ -600,194 +810,193 @@
 
     return grab() +
       '<div class="sheet-head"><div>' +
-      '<p class="eyebrow">' + esc(cls.name) + ' · ' + esc(cls.subject) + '</p>' +
-      '<h2 id="sheetTitle">' + esc(hw.title) + '</h2>' +
-      '</div>' + closeBtn() + '</div>' +
+      '<p class="eyebrow">' + esc(hw.class_name) + ' · ' + esc(hw.subject) + '</p>' +
+      '<h2 id="sheetTitle">' + esc(hw.title) + '</h2></div>' + closeBtn() + '</div>' +
       '<div class="sheet-body">' +
-      '<div class="mini-assign"><p class="mini-range">' + esc(hw.range) + '</p>' +
-      '<p class="mini-due">마감 ' + esc(fmtDateTime(hw.due)) + ' · ' + dday(hw.due).text + '</p></div>' +
+      '<div class="mini-assign"><p class="mini-range">' + esc(hw.range_text || '') + '</p>' +
+      '<p class="mini-due">마감 ' + esc(hw.due_at ? fmtDateTime(hw.due_at) : '없음') + ' · ' + dday(hw.due_at).text + '</p></div>' +
       '<div class="upload-area">' + upload + '</div>' +
       '<label class="field"><span>완료 메모 <em>(선택)</em></span>' +
       '<textarea id="memo" placeholder="어디까지 했는지 간단히 적어 주세요.">' + esc(sheetData.memo || '') + '</textarea></label>' +
       '<p class="hint">사진이나 완료 메모 중 하나는 있어야 제출할 수 있어요.</p>' +
       '</div>' +
-      '<div class="sheet-foot">' +
-      '<button class="btn btn-primary btn-block" data-action="do-submit">' +
+      '<div class="sheet-foot"><button class="btn btn-primary btn-block" data-action="do-submit">' +
       (sub ? '다시 제출하기' : '숙제 제출하기') + '</button></div>';
   }
 
   function checkSheetHTML() {
-    var hw = HW(sheetData.hwId);
-    var cls = CLS(hw.classId);
-    var name = STUDENTS[sheetData.sid];
-    var sub = state.subs[key(hw.id, sheetData.sid)];
-
+    var sid = sheetData.sid;
+    var name = (findStudent(sid) || {}).name || '';
+    var hw = findAssign(S.hw || '');
+    var sub = null;
+    ((S.data && S.data.submissions) || []).forEach(function (x) {
+      if (x.student_id === sid && x.assignment_id === (hw && hw.id)) sub = x;
+    });
     if (!sub) {
       return grab() +
-        '<div class="sheet-head"><div>' +
-        '<p class="eyebrow">' + esc(cls.name) + ' · ' + esc(hw.short) + '</p>' +
-        '<h2 id="sheetTitle">' + esc(name) + '</h2>' +
-        '</div>' + closeBtn() + '</div>' +
-        '<div class="sheet-body">' +
-        '<div class="empty" style="background:#F7F8FC;box-shadow:none">' +
-        '<div class="empty-ico">📭</div>' +
-        '<p>아직 제출하지 않았어요.<br>학생이 사진을 올리면 여기에서 확인하고 검사할 수 있어요.</p>' +
-        '</div></div>' +
+        '<div class="sheet-head"><div><p class="eyebrow">' + esc(hw ? hw.short || hw.title : '') + '</p>' +
+        '<h2 id="sheetTitle">' + esc(name) + '</h2></div>' + closeBtn() + '</div>' +
+        '<div class="sheet-body"><div class="empty" style="background:#F7F8FC;box-shadow:none">' +
+        '<div class="empty-ico">📭</div><p>아직 제출하지 않았어요.<br>학생이 사진을 올리면 여기에서 확인하고 검사할 수 있어요.</p></div></div>' +
         '<div class="sheet-foot"><button class="btn btn-ghost btn-block" data-action="close-sheet">닫기</button></div>';
     }
 
-    var statusLine = sub.status === 'done' ? '완료 👍' : sub.status === 'redo' ? '보완 필요' : '제출 완료';
-    var stamp = sheetData.stamp || '';
+    var stamp = sheetData.stamp;
+    var label = sub.check_status === 'checked' ? '검사 완료' : sub.check_status === 'redo' ? '보완 필요' : '검사 대기';
 
     return grab() +
       '<div class="sheet-head"><div>' +
-      '<p class="eyebrow">' + esc(cls.name) + ' · ' + esc(hw.short) + '</p>' +
-      '<h2 id="sheetTitle">' + esc(name) + ' <span style="font-size:14px;font-weight:700;color:#8B92A8">' + esc(statusLine) + '</span></h2>' +
-      '</div>' + closeBtn() + '</div>' +
+      '<p class="eyebrow">' + esc(hw ? hw.title : '') + '</p>' +
+      '<h2 id="sheetTitle">' + esc(name) + ' <span style="font-size:14px;font-weight:700;color:#8B92A8">' + label + '</span></h2></div>' + closeBtn() + '</div>' +
       '<div class="sheet-body">' +
-      '<div class="sub-meta">' + ICON_CLOCK + esc(fmtDateTime(sub.at)) + ' 제출</div>' +
-      (sub.photo ? '<img class="photo" src="' + esc(sub.photo) + '" alt="' + esc(name) + ' 학생이 제출한 숙제 사진">' : '') +
+      '<div class="sub-meta">' + ICON_CLOCK + esc(fmtDateTime(sub.submitted_at)) + ' 제출</div>' +
+      (sub.photo_url ? '<img class="photo" src="' + esc(sub.photo_url) + '" alt="' + esc(name) + ' 학생이 제출한 숙제 사진">' : '') +
       (sub.memo ? '<div class="memo-box"><b>학생이 남긴 메모</b><p>' + esc(sub.memo) + '</p></div>' : '<div style="height:8px"></div>') +
       '<p class="stamp-label">검사 도장</p>' +
       '<div class="stamp-row">' +
-      '<button class="stamp ok ' + (stamp === 'done' ? 'is-on' : '') + '" data-action="stamp" data-v="done">👍 완료</button>' +
+      '<button class="stamp ok ' + (stamp === 'checked' ? 'is-on' : '') + '" data-action="stamp" data-v="checked">검사 완료</button>' +
       '<button class="stamp warn ' + (stamp === 'redo' ? 'is-on' : '') + '" data-action="stamp" data-v="redo">보완 필요</button>' +
       '</div>' +
       '<label class="field"><span>피드백 <em>(선택)</em></span>' +
-      '<textarea id="fb" placeholder="학생에게 전할 한마디를 적어 주세요.">' + esc(sheetData.feedback || '') + '</textarea></label>' +
+      '<textarea id="fb" placeholder="학생·학부모에게 전할 한마디를 적어 주세요.">' + esc(sheetData.feedback || '') + '</textarea></label>' +
       '</div>' +
-      '<div class="sheet-foot">' +
-      '<button class="btn btn-primary btn-block" data-action="save-check">검사 결과 저장</button></div>';
+      '<div class="sheet-foot"><button class="btn btn-primary btn-block" data-action="save-check">검사 결과 저장</button></div>';
   }
 
-  function whoSheetHTML() {
-    var list = Object.keys(STUDENTS).filter(function (sid) {
-      return CLASSES.some(function (c) { return c.students.indexOf(sid) >= 0; });
-    });
-
-    return grab() +
-      '<div class="sheet-head"><div>' +
-      '<p class="eyebrow">체험용</p><h2 id="sheetTitle">학생 바꾸기</h2>' +
-      '</div>' + closeBtn() + '</div>' +
-      '<div class="sheet-body"><div class="pick-list">' +
-      list.map(function (sid) {
-        var name = STUDENTS[sid];
-        var classes = CLASSES.filter(function (c) { return c.students.indexOf(sid) >= 0; })
-          .map(function (c) { return c.name; }).join(' · ');
-        return '<button class="pick ' + (sid === state.me ? 'on' : '') + '" data-action="pick-student" data-sid="' + sid + '">' +
-          '<span class="avatar" style="--av:' + avColor(name) + '">' + esc(name.charAt(0)) + '</span>' +
-          '<span class="pick-main"><span class="pick-name">' + esc(name) + '</span><span class="pick-sub">' + esc(classes) + '</span></span>' +
-          '<span class="tick"><svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.2 4.2L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>' +
-          '</button>';
-      }).join('') +
-      '</div></div>' +
-      '<div class="sheet-foot"><button class="btn btn-ghost btn-block" data-action="close-sheet">닫기</button></div>';
-  }
-
-  function resetSheetHTML() {
-    return grab() +
-      '<div class="sheet-head"><div><h2 id="sheetTitle">데모 데이터 초기화</h2></div>' + closeBtn() + '</div>' +
-      '<div class="sheet-body">' +
-      '<p class="confirm-text">제출한 사진과 검사 도장이 모두 지워지고, 처음 데모 상태로 돌아갑니다.<br>되돌릴 수 없어요.</p>' +
+  function scoreRowHTML(sc) {
+    var p = pctOf(sc);
+    var tone = p == null ? '' : p >= 90 ? 'is-high' : p >= 75 ? 'is-mid' : 'is-low';
+    return '<div class="score-row">' +
+      '<div class="score-top">' +
+      '<span class="subj ' + subjClass(sc.subject) + '">' + esc(sc.subject) + '</span>' +
+      '<span class="score-name">' + esc(sc.exam_name) + '</span>' +
+      '<span class="score-val ' + tone + '">' + (num(sc.score) == null ? '-' : num(sc.score)) +
+      '<i>/' + (num(sc.total) == null ? 100 : num(sc.total)) + '</i></span>' +
       '</div>' +
-      '<div class="sheet-foot" style="display:grid;gap:8px">' +
-      '<button class="btn btn-danger btn-block" data-action="do-reset">모두 지우고 초기화</button>' +
-      '<button class="btn btn-ghost btn-block" data-action="close-sheet">취소</button>' +
+      '<div class="score-bar ' + tone + '"><span style="width:' + (p == null ? 0 : Math.max(2, p)) + '%"></span></div>' +
+      '<div class="score-meta"><span>' + esc(fmtDay(sc.exam_date)) + '</span><span>' + (p == null ? '' : p + '점') + '</span>' +
+      '<button class="icon-btn2 danger" data-action="del-score" data-id="' + sc.id + '">삭제</button></div>' +
+      (sc.comment ? '<p class="score-comment">' + esc(sc.comment) + '</p>' : '') +
       '</div>';
   }
 
-  function syncFields() {
-    if (!sheetData) return;
-    var memo = document.getElementById('memo');
-    if (memo) sheetData.memo = memo.value;
-    var fb = document.getElementById('fb');
-    if (fb) sheetData.feedback = fb.value;
+  function scoresSheetHTML() {
+    var st = findStudent(sheetData.sid);
+    if (!st) return grab() + '<div class="sheet-body">' + emptyBox('❓', '학생을 찾지 못했어요.') + '</div>';
+    var list = ((S.data && S.data.scores) || []).filter(function (s) { return s.student_id === st.id; });
+
+    return grab() +
+      '<div class="sheet-head"><div><p class="eyebrow">' + esc(st.class_name) + '</p>' +
+      '<h2 id="sheetTitle">' + esc(st.name) + ' 점수</h2></div>' + closeBtn() + '</div>' +
+      '<div class="sheet-body">' +
+      (list.length ? '<div class="card score-list" style="box-shadow:none;background:#F7F8FC">' + list.map(scoreRowHTML).join('') + '</div>'
+        : '<p class="hint">아직 기록이 없어요. 아래에서 추가해 주세요.</p>') +
+      '<p class="stamp-label">점수 추가</p>' +
+      '<div class="form-grid">' +
+      '<label class="field"><span>과목</span><select id="scSubject">' +
+      SUBJECTS.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + '</option>'; }).join('') +
+      '</select></label>' +
+      '<label class="field"><span>시험명</span><input id="scName" placeholder="예: 2학기 중간고사"></label>' +
+      '<label class="field"><span>날짜</span><input id="scDate" type="date" value="' + todayYMD() + '"></label>' +
+      '<div class="two"><label class="field"><span>점수</span><input id="scScore" inputmode="numeric" placeholder="92"></label>' +
+      '<label class="field"><span>만점</span><input id="scTotal" inputmode="numeric" value="100"></label></div>' +
+      '<label class="field"><span>코멘트 <em>(선택)</em></span><input id="scComment" placeholder="한 줄 코멘트"></label>' +
+      '</div>' +
+      '</div>' +
+      '<div class="sheet-foot"><button class="btn btn-primary btn-block" data-action="save-score" data-sid="' + st.id + '">점수 저장</button></div>';
+  }
+
+  function assignFormHTML() {
+    var classes = unique(((S.data && S.data.students) || []).map(function (s) { return s.class_name; }));
+    var tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(22, 0, 0, 0);
+
+    return grab() +
+      '<div class="sheet-head"><div><p class="eyebrow">과제·학생 관리</p><h2 id="sheetTitle">새 과제 추가</h2></div>' + closeBtn() + '</div>' +
+      '<div class="sheet-body"><div class="form-grid">' +
+      '<label class="field"><span>반</span><input id="asClass" list="classList" value="' + esc(S.cls || '') + '" placeholder="예: 국어 A반">' +
+      '<datalist id="classList">' + classes.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></label>' +
+      '<label class="field"><span>학교 <em>(선택)</em></span><input id="asSchool" placeholder="예: 광동고"></label>' +
+      '<label class="field"><span>과목</span><input id="asSubject" list="subjList" value="국어">' +
+      '<datalist id="subjList">' + SUBJECTS.map(function (s) { return '<option value="' + esc(s) + '">'; }).join('') + '</datalist></label>' +
+      '<label class="field"><span>제목</span><input id="asTitle" placeholder="예: 현대시 3편 감상문 쓰기"></label>' +
+      '<label class="field"><span>범위 <em>(선택)</em></span><input id="asRange" placeholder="예: 교재 p.42~57"></label>' +
+      '<label class="field"><span>안내 메모 <em>(선택)</em></span><textarea id="asMemo" placeholder="학생에게 전할 안내"></textarea></label>' +
+      '<label class="field"><span>마감</span><input id="asDue" type="datetime-local" value="' + localDT(tomorrow) + '"></label>' +
+      '</div></div>' +
+      '<div class="sheet-foot"><button class="btn btn-primary btn-block" data-action="save-assign">과제 추가</button></div>';
+  }
+
+  function studentFormHTML() {
+    var classes = unique(((S.data && S.data.students) || []).map(function (s) { return s.class_name; }));
+    return grab() +
+      '<div class="sheet-head"><div><p class="eyebrow">과제·학생 관리</p><h2 id="sheetTitle">학생 추가</h2></div>' + closeBtn() + '</div>' +
+      '<div class="sheet-body"><div class="form-grid">' +
+      '<label class="field"><span>이름</span><input id="stName" placeholder="예: 김하늘"></label>' +
+      '<label class="field"><span>반</span><input id="stClass" list="classList2" value="' + esc(S.cls || '') + '" placeholder="예: 국어 A반">' +
+      '<datalist id="classList2">' + classes.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist></label>' +
+      '<label class="field"><span>학교 <em>(선택)</em></span><input id="stSchool" placeholder="예: 광동고"></label>' +
+      '</div><p class="hint">저장하면 학부모 열람 코드가 자동으로 만들어집니다.</p></div>' +
+      '<div class="sheet-foot"><button class="btn btn-primary btn-block" data-action="save-student">학생 추가</button></div>';
+  }
+
+  function pinSheetHTML() {
+    return grab() +
+      '<div class="sheet-head"><div><h2 id="sheetTitle">선생님 PIN 변경</h2></div>' + closeBtn() + '</div>' +
+      '<div class="sheet-body"><div class="form-grid">' +
+      '<label class="field"><span>새 PIN <em>(4자 이상)</em></span><input id="newPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="새 PIN"></label>' +
+      '</div></div>' +
+      '<div class="sheet-foot"><button class="btn btn-primary btn-block" data-action="save-pin">PIN 변경</button></div>';
   }
 
   /* ---------------------------------------------------------------- 동작 */
 
   function setRole(role) {
-    state.role = role;
-    save();
+    S.role = role;
+    S.data = null; S.error = null;
+    savePrefs();
     render();
-    els.screen.scrollTop = 0;
-  }
-
-  function openSubmit(hwId) {
-    var sub = state.subs[key(hwId, state.me)];
-    openSheet({
-      kind: 'submit', hwId: hwId,
-      photo: (sub && sub.photo) || '',
-      memo: (sub && sub.memo) || ''
-    });
-  }
-
-  function openCheck(hwId, sid) {
-    var sub = state.subs[key(hwId, sid)];
-    openSheet({
-      kind: 'check', hwId: hwId, sid: sid,
-      stamp: sub && (sub.status === 'done' || sub.status === 'redo') ? sub.status : '',
-      feedback: (sub && sub.feedback) || ''
-    });
-  }
-
-  function submitHomework() {
-    if (!sheetData) return;
-    syncFields();
-    var hw = HW(sheetData.hwId);
-    var memo = (sheetData.memo || '').trim();
-    var photo = sheetData.photo || '';
-
-    if (!photo && !memo) {
-      toast('숙제 사진이나 완료 메모 중 하나는 필요해요.');
-      return;
+    if (role === 'teacher' && S.pin) refresh();
+    if (role === 'teacher' && !S.pin) startRealtime();
+    if (role === 'student') {
+      if (!S.roster) loadRoster();
+      else render();
+      if (S.me) { startRealtime(); refresh(); }
     }
-
-    state.subs[key(hw.id, state.me)] = {
-      status: 'submitted',
-      at: new Date().toISOString(),
-      memo: memo,
-      photo: photo,
-      feedback: '',
-      checkedAt: null
-    };
-    if (!save()) return;
-
-    closeSheet();
-    render();
-    toast('숙제를 제출했어요. 선생님이 확인하면 알려 드릴게요!');
-  }
-
-  function saveCheck() {
-    if (!sheetData) return;
-    syncFields();
-    if (!sheetData.stamp) {
-      toast('완료 또는 보완 필요 중 하나를 선택해 주세요.');
-      return;
+    if (role === 'parent') {
+      if (S.parentCode) { startRealtime(); refresh(); }
     }
-    var k = key(sheetData.hwId, sheetData.sid);
-    var sub = state.subs[k];
-    if (!sub) return;
-
-    var stamp = sheetData.stamp;
-    sub.status = stamp;
-    sub.feedback = (sheetData.feedback || '').trim();
-    sub.checkedAt = new Date().toISOString();
-    if (!save()) return;
-
-    closeSheet();
-    render({ keepScroll: true });
-    toast(stamp === 'done' ? '완료 도장을 찍었어요 👍' : '보완이 필요한 부분을 남겼어요.');
   }
 
-  function doReset() {
-    var role = state.role;
-    state = defaultState();
-    state.role = role || 'teacher';
-    save();
-    closeSheet();
-    render();
-    toast('데모 데이터를 처음 상태로 되돌렸어요.');
+  function savePrefs() {
+    try {
+      localStorage.setItem(LS, JSON.stringify({ role: S.role, me: S.me, cls: S.cls, tab: S.tab }));
+    } catch (e) { /* 저장 못 해도 동작 */ }
+  }
+
+  function enterTeacher(pin) {
+    rpc('teacher_pin_ok', { p_pin: pin }).then(function (d) {
+      if (!d || d.ok !== true) { toast('PIN 이 맞지 않아요.'); return; }
+      S.pin = pin;
+      try { sessionStorage.setItem(LS_PIN, pin); } catch (e) {}
+      S.role = 'teacher';
+      savePrefs();
+      startRealtime();
+      return refresh();
+    }).catch(function () { toast('연결에 실패했어요. 잠시 후 다시 시도해 주세요.'); });
+  }
+
+  function enterParent(code) {
+    var c = String(code || '').trim().toUpperCase();
+    if (!c) { toast('코드를 입력해 주세요.'); return; }
+    S.parentCode = c;
+    S.data = null;
+    rpc('parent_view', { p_code: c }).then(function (d) {
+      S.data = d;
+      if (d && d.ok === true) { startRealtime(); }
+      render();
+    }).catch(function () { toast('연결에 실패했어요.'); });
   }
 
   function toast(msg) {
@@ -798,65 +1007,224 @@
     toastTimer = setTimeout(function () {
       els.toast.classList.remove('show');
       setTimeout(function () { els.toast.hidden = true; }, 220);
-    }, 2600);
+    }, 2800);
   }
 
-  /* ---------------------------------------------------------------- 사진 */
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { toast('복사했어요.'); })
+        .catch(function () { fallbackCopy(text); });
+    }
+    fallbackCopy(text);
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); toast('복사했어요.'); } catch (e) { toast('복사에 실패했어요. 길게 눌러 복사해 주세요.'); }
+    document.body.removeChild(ta);
+  }
 
-  function shrink(file) {
-    return new Promise(function (resolve, reject) {
-      var url = URL.createObjectURL(file);
-      var img = new Image();
-      img.onload = function () {
-        var max = 1000;
-        var w = img.naturalWidth, h = img.naturalHeight;
-        var sc = Math.min(1, max / Math.max(w, h));
-        w = Math.max(1, Math.round(w * sc));
-        h = Math.max(1, Math.round(h * sc));
-        var c = document.createElement('canvas');
-        c.width = w; c.height = h;
-        var ctx = c.getContext('2d');
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
-        URL.revokeObjectURL(url);
-        try { resolve(c.toDataURL('image/jpeg', 0.8)); }
-        catch (e) { reject(e); }
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('image-load')); };
-      img.src = url;
+  function doSubmit() {
+    var memoEl = document.getElementById('memo');
+    var memo = memoEl ? memoEl.value.trim() : '';
+    if (!sheetData) return;
+    var hwId = sheetData.hwId;
+    var blob = sheetData.blob || null;
+
+    if (!blob && !memo) { toast('숙제 사진이나 완료 메모 중 하나는 필요해요.'); return; }
+    if (!S.me) { toast('학생을 먼저 선택해 주세요.'); return; }
+
+    var btn = document.querySelector('[data-action="do-submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = '올리는 중…'; }
+
+    var p = blob ? uploadPhoto(blob, S.me, hwId) : Promise.resolve('');
+    p.then(function (url) {
+      return rpc('student_submit', { p_student: S.me, p_assignment: hwId, p_memo: memo, p_photo: url });
+    }).then(function (d) {
+      if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+      closeSheet();
+      return refresh();
+    }).then(function () {
+      toast('숙제를 제출했어요. 선생님이 확인하면 여기에 표시됩니다.');
+    }).catch(function (e) {
+      if (btn) { btn.disabled = false; btn.textContent = '숙제 제출하기'; }
+      toast('제출에 실패했어요: ' + (e.message || '다시 시도해 주세요.'));
     });
   }
 
-  function onFile(e) {
-    var input = e.target;
-    var file = input.files && input.files[0];
-    input.value = '';
-    if (!file || !sheetData) return;
-    shrink(file).then(function (dataUrl) {
-      if (!sheetData) return;
-      syncFields();
-      sheetData.photo = dataUrl;
+  function saveCheck() {
+    if (!sheetData) return;
+    if (!sheetData.stamp) { toast('검사 완료 또는 보완 필요 중 하나를 선택해 주세요.'); return; }
+    var fbEl = document.getElementById('fb');
+    var feedback = fbEl ? fbEl.value.trim() : '';
+    var sid = sheetData.sid;
+    var hw = findAssign(S.hw || '');
+    var sub = null;
+    ((S.data && S.data.submissions) || []).forEach(function (x) {
+      if (x.student_id === sid && x.assignment_id === (hw && hw.id)) sub = x;
+    });
+    if (!sub) { toast('제출물을 찾지 못했어요.'); return; }
+
+    var stamp = sheetData.stamp;
+    rpc('teacher_check', {
+      p_pin: S.pin, p_submission: sub.id, p_check_status: stamp, p_feedback: feedback
+    }).then(function (d) {
+      if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+      closeSheet();
+      return refresh();
+    }).then(function () {
+      toast(stamp === 'redo' ? '보완이 필요한 부분을 남겼어요.' : '검사 완료로 저장했어요.');
+    }).catch(function (e) { toast('저장 실패: ' + (e.message || '다시 시도해 주세요.')); });
+  }
+
+  function saveScore(sid) {
+    var subject = (document.getElementById('scSubject') || {}).value || '';
+    var name = (document.getElementById('scName') || {}).value || '';
+    var date = (document.getElementById('scDate') || {}).value || todayYMD();
+    var score = (document.getElementById('scScore') || {}).value || '';
+    var total = (document.getElementById('scTotal') || {}).value || '100';
+    var comment = (document.getElementById('scComment') || {}).value || '';
+
+    if (!name.trim()) { toast('시험명을 적어 주세요.'); return; }
+
+    rpc('teacher_add_score', {
+      p_pin: S.pin, p_student: sid, p_subject: subject, p_exam_name: name.trim(),
+      p_exam_date: date, p_score: score === '' ? null : Number(score),
+      p_total: total === '' ? 100 : Number(total), p_comment: comment.trim()
+    }).then(function (d) {
+      if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+      return refresh();
+    }).then(function () {
       drawSheet();
-    }).catch(function () {
-      toast('사진을 불러오지 못했어요. 다른 사진으로 시도해 주세요.');
-    });
+      toast('점수를 저장했어요.');
+    }).catch(function (e) { toast('저장 실패: ' + (e.message || '')); });
+  }
+
+  function saveAssign() {
+    var cls = (document.getElementById('asClass') || {}).value || '';
+    var school = (document.getElementById('asSchool') || {}).value || '';
+    var subject = (document.getElementById('asSubject') || {}).value || '국어';
+    var title = (document.getElementById('asTitle') || {}).value || '';
+    var range = (document.getElementById('asRange') || {}).value || '';
+    var memo = (document.getElementById('asMemo') || {}).value || '';
+    var due = (document.getElementById('asDue') || {}).value || '';
+
+    if (!title.trim() || !cls.trim()) { toast('반과 제목은 꼭 필요해요.'); return; }
+
+    rpc('teacher_add_assignment', {
+      p_pin: S.pin, p_class: cls.trim(), p_school: school.trim(), p_subject: subject.trim(),
+      p_title: title.trim(), p_short: '', p_range: range.trim(), p_memo: memo.trim(),
+      p_due: due ? new Date(due).toISOString() : null
+    }).then(function (d) {
+      if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+      S.cls = cls.trim();
+      S.hw = d.id;
+      closeSheet();
+      return refresh();
+    }).then(function () { toast('과제를 추가했어요.'); })
+      .catch(function (e) { toast('추가 실패: ' + (e.message || '')); });
+  }
+
+  function saveStudent() {
+    var name = (document.getElementById('stName') || {}).value || '';
+    var cls = (document.getElementById('stClass') || {}).value || '';
+    var school = (document.getElementById('stSchool') || {}).value || '';
+    if (!name.trim() || !cls.trim()) { toast('이름과 반은 꼭 필요해요.'); return; }
+
+    rpc('teacher_add_student', { p_pin: S.pin, p_name: name.trim(), p_class: cls.trim(), p_school: school.trim() })
+      .then(function (d) {
+        if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+        closeSheet();
+        return refresh().then(function () {
+          toast(name.trim() + ' 학생 추가 · 코드 ' + d.parent_code);
+          if (navigator.clipboard) navigator.clipboard.writeText(CFG.site + '?parent=' + d.parent_code).catch(function () {});
+        });
+      }).catch(function (e) { toast('추가 실패: ' + (e.message || '')); });
+  }
+
+  function savePin() {
+    var np = (document.getElementById('newPin') || {}).value || '';
+    if (np.trim().length < 4) { toast('PIN 은 4자 이상으로 정해 주세요.'); return; }
+    rpc('teacher_set_pin', { p_pin: S.pin, p_new_pin: np.trim() }).then(function (d) {
+      if (!d || d.ok !== true) throw new Error((d && d.error) || 'fail');
+      S.pin = np.trim();
+      try { sessionStorage.setItem(LS_PIN, S.pin); } catch (e) {}
+      closeSheet();
+      toast('PIN 을 바꿨어요.');
+    }).catch(function (e) { toast('변경 실패: ' + (e.message || '')); });
+  }
+
+  function delScore(id) {
+    if (!window.confirm('이 점수 기록을 지울까요?')) return;
+    rpc('teacher_delete_score', { p_pin: S.pin, p_id: id }).then(function () {
+      return refresh();
+    }).then(function () { if (sheetData) drawSheet(); toast('지웠어요.'); })
+      .catch(function () { toast('삭제에 실패했어요.'); });
+  }
+
+  function delAssign(id) {
+    if (!window.confirm('과제를 지울까요? 이 과제의 제출물도 함께 지워집니다.')) return;
+    rpc('teacher_delete_assignment', { p_pin: S.pin, p_id: id }).then(function () { return refresh(); })
+      .then(function () { toast('과제를 지웠어요.'); })
+      .catch(function () { toast('삭제에 실패했어요.'); });
   }
 
   /* ---------------------------------------------------------------- 이벤트 */
 
   els.roleBtn.addEventListener('click', function () {
-    setRole(state.role === 'teacher' ? 'student' : 'teacher');
+    if (S.role === 'teacher' || S.role === 'parent') {
+      S.role = null; S.data = null; S.pin = null;
+      try { sessionStorage.removeItem(LS_PIN); } catch (e) {}
+      savePrefs(); render();
+    } else if (S.role === 'student') {
+      S.role = null; S.me = null; S.data = null;
+      savePrefs(); render();
+    }
   });
 
   els.backdrop.addEventListener('click', closeSheet);
-
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && sheetData) closeSheet();
   });
 
   els.fileCamera.addEventListener('change', onFile);
   els.fileAlbum.addEventListener('change', onFile);
+
+  function onFile(e) {
+    var input = e.target;
+    var file = input.files && input.files[0];
+    input.value = '';
+    if (!file || !sheetData) return;
+    shrink(file).then(function (blob) {
+      if (!sheetData) return;
+      sheetData.blob = blob;
+      var memoEl = document.getElementById('memo');
+      if (memoEl) sheetData.memo = memoEl.value;
+      sheetData.photo = URL.createObjectURL(blob);
+      drawSheet();
+    }).catch(function () {
+      toast('사진을 불러오지 못했어요. 다른 사진으로 시도해 주세요.');
+    });
+  }
+
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f || !f.getAttribute) return;
+    var kind = f.getAttribute('data-form');
+    if (!kind) return;
+    e.preventDefault();
+    if (kind === 'pin') {
+      var pin = (document.getElementById('pinInput') || {}).value || '';
+      if (!pin.trim()) { toast('PIN 을 입력해 주세요.'); return; }
+      enterTeacher(pin.trim());
+    } else if (kind === 'parent') {
+      enterParent((document.getElementById('parentInput') || {}).value);
+    }
+  });
 
   document.addEventListener('click', function (e) {
     var el = e.target.closest('[data-action]');
@@ -865,60 +1233,45 @@
 
     switch (a) {
       case 'role':
-        setRole(el.getAttribute('data-role'));
+        if (el.getAttribute('data-role') === 'parent') {
+          S.role = 'parent';
+          S.data = S.parentCode ? S.data : null;
+          savePrefs();
+          render();
+          if (S.parentCode) { startRealtime(); refresh(); }
+        } else {
+          setRole(el.getAttribute('data-role'));
+        }
         break;
 
-      case 'open-who':
-        openSheet({ kind: 'who' });
-        break;
-
-      case 'pick-student':
-        state.me = el.getAttribute('data-sid');
-        save();
-        closeSheet();
+      case 'set-tab':
+        S.tab = el.getAttribute('data-id');
+        S.filter = 'all';
+        savePrefs();
         render();
-        toast(STUDENTS[state.me] + ' 학생으로 보는 중이에요.');
         break;
 
       case 'set-class':
-        state.cls = el.getAttribute('data-id');
-        filter = 'all';
-        save();
+        S.cls = el.getAttribute('data-id');
+        S.hw = null;
+        S.filter = 'all';
+        savePrefs();
         render();
         break;
 
       case 'set-hw':
-        state.hwByClass[state.cls] = el.getAttribute('data-id');
-        filter = 'all';
-        save();
-        render({ keepScroll: true });
+        S.hw = el.getAttribute('data-id');
+        S.filter = 'all';
+        render();
         break;
 
       case 'filter':
-        filter = el.getAttribute('data-f');
-        render({ keepScroll: true });
-        break;
-
-      case 'open-submit':
-        openSubmit(el.getAttribute('data-hw'));
+        S.filter = el.getAttribute('data-f');
+        render();
         break;
 
       case 'open-check':
-        openCheck(el.getAttribute('data-hw'), el.getAttribute('data-sid'));
-        break;
-
-      case 'pick-photo':
-        if (el.getAttribute('data-mode') === 'camera') els.fileCamera.click();
-        else els.fileAlbum.click();
-        break;
-
-      case 'clear-photo':
-        syncFields();
-        if (sheetData) { sheetData.photo = ''; drawSheet(); }
-        break;
-
-      case 'do-submit':
-        submitHomework();
+        openSheet({ kind: 'check', sid: el.getAttribute('data-sid'), stamp: '' });
         break;
 
       case 'stamp':
@@ -933,27 +1286,139 @@
         saveCheck();
         break;
 
+      case 'open-scores':
+        openSheet({ kind: 'scores', sid: el.getAttribute('data-sid') });
+        break;
+
+      case 'save-score':
+        saveScore(el.getAttribute('data-sid'));
+        break;
+
+      case 'del-score':
+        delScore(el.getAttribute('data-id'));
+        break;
+
+      case 'del-assign':
+        delAssign(el.getAttribute('data-id'));
+        break;
+
+      case 'open-assign-form':
+        openSheet({ kind: 'assign-form' });
+        break;
+
+      case 'open-student-form':
+        openSheet({ kind: 'student-form' });
+        break;
+
+      case 'save-assign':
+        saveAssign();
+        break;
+
+      case 'save-student':
+        saveStudent();
+        break;
+
+      case 'change-pin':
+        openSheet({ kind: 'pin' });
+        break;
+
+      case 'save-pin':
+        savePin();
+        break;
+
+      case 'copy-parent':
+        copyText(CFG.site + '?parent=' + el.getAttribute('data-code'));
+        break;
+
+      case 'open-submit': {
+        var id = el.getAttribute('data-id');
+        var prev = null;
+        ((S.data && S.data.submissions) || []).forEach(function (x) { if (x.assignment_id === id) prev = x; });
+        openSheet({
+          kind: 'submit', hwId: id, memo: '', photo: '',
+          existingPhoto: prev && prev.photo_url ? prev.photo_url : ''
+        });
+        break;
+      }
+
+      case 'pick-photo':
+        if (el.getAttribute('data-mode') === 'camera') els.fileCamera.click();
+        else els.fileAlbum.click();
+        break;
+
+      case 'clear-photo':
+        if (sheetData) { sheetData.photo = ''; sheetData.blob = null; drawSheet(); }
+        break;
+
+      case 'do-submit':
+        doSubmit();
+        break;
+
       case 'close-sheet':
         closeSheet();
         break;
 
-      case 'reset':
-        openSheet({ kind: 'reset' });
+      case 'set-pick-class':
+        S.cls = el.getAttribute('data-id');
+        render();
         break;
 
-      case 'do-reset':
-        doReset();
+      case 'pick-me':
+        S.me = el.getAttribute('data-id');
+        S.role = 'student';
+        savePrefs();
+        startRealtime();
+        refresh();
+        break;
+
+      case 'change-me':
+        S.me = null;
+        S.data = null;
+        savePrefs();
+        render();
+        break;
+
+      case 'reset-parent':
+        S.parentCode = null;
+        S.data = null;
+        render();
         break;
     }
   });
 
   /* ---------------------------------------------------------------- 시작 */
 
-  render();
+  (function boot() {
+    var qs = new URLSearchParams(location.search);
+    var pcode = qs.get('parent');
+    var prefs = {};
+    try { prefs = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch (e) {}
+    try { S.pin = sessionStorage.getItem(LS_PIN) || null; } catch (e) {}
 
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () { /* 오프라인 캐시는 없어도 동작 */ });
-    });
-  }
+    if (pcode) {
+      S.role = 'parent';
+      S.parentCode = String(pcode).trim().toUpperCase();
+      render();
+      enterParent(S.parentCode);
+      return;
+    }
+
+    if (prefs.role && ['teacher', 'student', 'parent'].indexOf(prefs.role) >= 0) {
+      S.role = prefs.role;
+      S.me = prefs.me || null;
+      S.cls = prefs.cls || null;
+      S.tab = prefs.tab || 'homework';
+    }
+
+    render();
+
+    if (S.role === 'teacher' && S.pin) { startRealtime(); refresh(); }
+    else if (S.role === 'student') { loadRoster(); if (S.me) { startRealtime(); refresh(); } }
+    else if (S.role === 'parent') { render(); }
+
+    // 실시간이 막힌 환경(프록시 등)을 위한 안전망: 20초마다 한 번만 다시 읽기
+    setInterval(function () {
+      if (!S.connected) refresh();
+    }, 20000);
+  })();
 })();

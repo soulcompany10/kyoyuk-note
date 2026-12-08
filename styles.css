@@ -1102,3 +1102,171 @@ textarea:focus { border-color: #B9C7FF; background: #fff; }
   .sheet { border-radius: 24px 24px 0 0; }
   .topbar { padding: env(safe-area-inset-top, 0px) 16px 0; height: calc(60px + env(safe-area-inset-top, 0px)); }
 }
+
+/* ==========================================================================
+   v2 — 실시간 배지 · 선생님 탭 · 시험 점수 · 학부모 열람
+   ========================================================================== */
+
+/* 실시간 표시 */
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #F1F3F9;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.live i {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: currentColor; opacity: .6;
+}
+.live.is-on { background: var(--ok-bg); color: var(--ok); }
+.live.is-on i { opacity: 1; animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(14,159,110,.35); } 50% { box-shadow: 0 0 0 4px rgba(14,159,110,0); } }
+
+.muted-sm { font-size: 12px; color: var(--muted); font-weight: 600; }
+.hero-note { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+
+/* 선생님 탭 */
+.seg {
+  display: grid;
+  grid-auto-flow: column;
+  gap: 4px;
+  margin: 12px 0 14px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #EDF0F8;
+}
+.seg-btn {
+  padding: 9px 6px;
+  border-radius: 11px;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--muted);
+  transition: background .16s, color .16s, box-shadow .16s;
+}
+.seg-btn.on {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 2px 8px rgba(20,26,46,.09);
+}
+
+/* 점수 */
+.score-list { padding: 6px 14px; }
+.score-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.score-row:last-child { border-bottom: 0; }
+.score-top { display: flex; align-items: center; gap: 8px; }
+.score-name {
+  font-size: 13.5px; font-weight: 800; letter-spacing: -0.02em;
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.score-val { font-size: 17px; font-weight: 900; letter-spacing: -0.04em; color: var(--ink); }
+.score-val i { font-style: normal; font-size: 11.5px; font-weight: 700; color: var(--muted); margin-left: 1px; }
+.score-val.is-high { color: var(--ok); }
+.score-val.is-mid { color: var(--ink); }
+.score-val.is-low { color: var(--red); }
+.score-bar {
+  margin-top: 8px;
+  height: 6px;
+  border-radius: 999px;
+  background: #EEF1F8;
+  overflow: hidden;
+}
+.score-bar span { display: block; height: 100%; border-radius: 999px; background: var(--primary); }
+.score-bar.is-high span { background: linear-gradient(90deg, #17B97E, #0E9F6E); }
+.score-bar.is-mid span { background: linear-gradient(90deg, #6C87FF, var(--primary)); }
+.score-bar.is-low span { background: linear-gradient(90deg, #F08A8A, var(--red)); }
+.score-meta {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 6px;
+  font-size: 11.5px; font-weight: 700; color: var(--muted);
+}
+.score-comment {
+  margin: 6px 0 0;
+  font-size: 12.5px; line-height: 1.55; color: var(--ink-2);
+  background: #F7F8FC; border-radius: 10px; padding: 8px 10px;
+}
+.ccount { font-size: 11px; font-weight: 800; color: var(--muted); }
+
+/* 학부모 */
+.p-list { padding: 4px 14px; }
+.p-row { padding: 13px 0; border-bottom: 1px solid var(--line); }
+.p-row:last-child { border-bottom: 0; }
+.p-head { display: flex; align-items: center; gap: 8px; }
+.p-title { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 800; letter-spacing: -0.02em; }
+.p-meta { margin-top: 4px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.p-detail { margin-top: 3px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+
+/* 관리 */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 2px 0 16px; }
+.manage-card { padding: 14px; margin-bottom: 10px; }
+.linkrow {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 0; border-bottom: 1px dashed var(--line);
+}
+.linkrow:last-child { border-bottom: 0; }
+.linkrow-name { flex: 1; font-size: 13px; font-weight: 700; }
+.code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px; font-weight: 700; color: var(--primary);
+  background: var(--primary-50); padding: 3px 7px; border-radius: 7px;
+  letter-spacing: .04em;
+}
+.icon-btn2 {
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: #F1F3F9;
+  font-size: 11.5px; font-weight: 800; color: var(--ink-2);
+  letter-spacing: -0.02em;
+}
+.icon-btn2:active { transform: scale(.96); }
+.icon-btn2.danger { color: var(--red); background: var(--red-bg); }
+.row-static { cursor: default; }
+.row-static:active { transform: none; box-shadow: none; }
+.badge-soft { background: #F1F3F9; color: var(--ink-2); }
+.form-grid { display: grid; gap: 10px; }
+.form-grid .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.shot-tag {
+  position: absolute; left: 10px; top: 10px;
+  padding: 4px 8px; border-radius: 8px;
+  background: rgba(20,26,46,.7); color: #fff;
+  font-size: 10.5px; font-weight: 800;
+}
+
+/* PIN / 코드 입력 */
+.pin-box { display: grid; gap: 10px; margin: 18px 0 10px; }
+.pin-box input {
+  width: 100%;
+  padding: 15px 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: .28em;
+  text-align: center;
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+.pin-box input::placeholder { letter-spacing: .1em; color: #C6CBDA; }
+.pin-box input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-50); }
+
+/* 로딩 */
+.loading {
+  display: grid; place-items: center; gap: 14px;
+  padding: 90px 24px; text-align: center;
+}
+.loading p { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.spin {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 2.5px solid var(--primary-100);
+  border-top-color: var(--primary);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }

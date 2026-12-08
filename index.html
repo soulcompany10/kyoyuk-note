@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>교육노트 — 숙제 제출·검사</title>
-<meta name="description" content="학생은 숙제 사진을 올리고, 선생님은 한 화면에서 제출 현황을 확인하고 검사 도장을 찍는 숙제 관리 앱.">
+<title>교육노트 — 숙제 제출·검사·성적</title>
+<meta name="description" content="학생은 숙제 사진을 올리고, 선생님은 실시간으로 제출 현황을 확인해 검사하고 시험 점수를 기록합니다. 학부모는 자녀 코드로 제출·검사·성적을 확인합니다.">
 <meta name="theme-color" content="#2F55F0">
 <meta name="color-scheme" content="light">
 <link rel="manifest" href="manifest.json">
@@ -33,8 +33,9 @@
             </svg>
           </span>
           <span class="brand-name">교육노트</span>
+          <span class="live" id="live" hidden><i></i><span id="liveText">실시간</span></span>
         </div>
-        <button class="role-btn" id="roleBtn" type="button"></button>
+        <button class="role-btn" id="roleBtn" type="button" hidden></button>
       </header>
 
       <main class="screen" id="screen" tabindex="-1"></main>
@@ -49,6 +50,7 @@
   </div>
 </div>
 
+<script src="vendor/supabase.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
