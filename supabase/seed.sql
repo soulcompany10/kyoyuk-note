@@ -42,15 +42,15 @@ select * from (values
   ('광동고', '국어 A반', '국어', '현대시 3편 감상문 쓰기', '현대시 감상문',
    '교재 p.42~57 · 진달래꽃 / 서시 / 자화상',
    '시마다 인상 깊은 구절을 하나씩 인용하고, 왜 인상적이었는지 세 줄 이상 써 오세요.',
-   (date_trunc('day', now()) + interval '1 day 22 hours')),
+   (date_trunc('day', (now() at time zone 'Asia/Seoul')) + interval '1 day 22 hours') at time zone 'Asia/Seoul'),
   ('광동고', '국어 A반', '국어', '문법 단원 문제 30제 풀기', '문법 문제 30제',
    '교재 p.58~71 (1~30번)',
    '틀린 문제는 표시해 두고 다음 수업에서 함께 봅니다.',
-   (date_trunc('day', now()) + interval '4 days 22 hours')),
+   (date_trunc('day', (now() at time zone 'Asia/Seoul')) + interval '4 days 22 hours') at time zone 'Asia/Seoul'),
   ('의정부고', '국어 B반', '국어', '소설 단편 독후감 쓰기', '독후감',
    '프린트 2-1 · 「소나기」',
    '인상 깊은 장면 하나를 골라 두 문단으로 정리해 오세요.',
-   (date_trunc('day', now()) + interval '2 days 22 hours'))
+   (date_trunc('day', (now() at time zone 'Asia/Seoul')) + interval '2 days 22 hours') at time zone 'Asia/Seoul')
 ) as v(school, class_name, subject, title, short, range_text, memo, due_at)
 where not exists (
   select 1 from public.assignments a where a.title = v.title and a.class_name = v.class_name

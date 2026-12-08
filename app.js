@@ -258,7 +258,7 @@
 
   function uploadPhoto(blob, sid, aid) {
     var path = sid + '/' + aid + '-' + Date.now() + '.jpg';
-    return sb.storage.from(CFG.bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: true })
+    return sb.storage.from(CFG.bucket).upload(path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' })
       .then(function (res) {
         if (res.error) throw res.error;
         return sb.storage.from(CFG.bucket).getPublicUrl(path).data.publicUrl;
