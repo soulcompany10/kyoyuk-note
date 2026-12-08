@@ -212,32 +212,33 @@
   var retryTimer = null;
 
   function startRealtime() {
-    if (!sb) return;
-    if (channel) {
-      try { sb.removeChannel(channel); } catch (e) {}
-      channel = null;
-    }
+    if (!sb || channel) return;
     S.connecting = true;
     paintLive();
 
-    channel = sb.channel('kyoyuk-note')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events' }, function () {
-        scheduleRefresh();
-      })
-      .subscribe(function (status) {
-        S.connected = status === 'SUBSCRIBED';
-        S.connecting = !S.connected;
-        if (S.connected) { retryCount = 0; paintLive(); refresh(); return; }
-        paintLive();
-        // 채널이 끊기면 몇 초 뒤 다시 붙습니다(처음엔 오류가 나는 경우가 있음).
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          if (retryCount < 6) {
-            retryCount++;
-            clearTimeout(retryTimer);
-            retryTimer = setTimeout(startRealtime, 3000 * retryCount);
-          }
-        }
-      });
+    var ch = sb.channel('kyoyuk-note');
+    channel = ch;
+
+    ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events' }, function () {
+      if (channel !== ch) return;
+      scheduleRefresh();
+    }).subscribe(function (status) {
+      if (channel !== ch) return;   // 지난 채널이 늦게 보내는 신호는 무시
+      S.connected = status === 'SUBSCRIBED';
+      S.connecting = !S.connected;
+      paintLive();
+      if (S.connected) { retryCount = 0; refresh(); return; }
+      if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') && retryCount < 6) {
+        retryCount++;
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(function () {
+          var dead = channel;
+          channel = null;
+          if (dead) { try { sb.removeChannel(dead); } catch (e) {} }
+          startRealtime();
+        }, 3000 * retryCount);
+      }
+    });
   }
 
   function paintLive() {
