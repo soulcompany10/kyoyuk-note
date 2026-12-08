@@ -1219,6 +1219,7 @@
   function setRole(role) {
     S.role = role;
     S.data = null; S.error = null;
+    if (role === 'teacher' && !(S.pin && S.tCode)) S.screen = 'login';
     savePrefs();
     render();
     if (role === 'teacher' && S.pin && S.tCode) refresh();
