@@ -208,19 +208,35 @@
       .catch(function () { S.roster = []; render(); });
   }
 
+  var retryCount = 0;
+  var retryTimer = null;
+
   function startRealtime() {
-    if (channel || !sb) return;
+    if (!sb) return;
+    if (channel) {
+      try { sb.removeChannel(channel); } catch (e) {}
+      channel = null;
+    }
     S.connecting = true;
     paintLive();
+
     channel = sb.channel('kyoyuk-note')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events' }, function () {
         scheduleRefresh();
       })
       .subscribe(function (status) {
         S.connected = status === 'SUBSCRIBED';
-        S.connecting = !S.connected && status !== 'CLOSED' && status !== 'CHANNEL_ERROR';
+        S.connecting = !S.connected;
+        if (S.connected) { retryCount = 0; paintLive(); refresh(); return; }
         paintLive();
-        if (S.connected) refresh();
+        // 채널이 끊기면 몇 초 뒤 다시 붙습니다(처음엔 오류가 나는 경우가 있음).
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (retryCount < 6) {
+            retryCount++;
+            clearTimeout(retryTimer);
+            retryTimer = setTimeout(startRealtime, 3000 * retryCount);
+          }
+        }
       });
   }
 
@@ -229,7 +245,7 @@
     if (!S.role || S.role === 'parent' && !S.parentCode) { els.live.hidden = true; return; }
     els.live.hidden = false;
     els.live.className = 'live' + (S.connected ? ' is-on' : '');
-    els.liveText.textContent = S.connected ? '실시간 연결' : (S.connecting ? '연결 중' : '오프라인');
+    els.liveText.textContent = S.connected ? '실시간 연결' : (S.connecting ? '연결 중' : '연결 안 됨');
   }
 
   /* ---------------------------------------------------------------- 사진 */
