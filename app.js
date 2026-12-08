@@ -678,14 +678,14 @@
       '<p class="hint" style="margin:-4px 2px 10px">학부모님께 링크를 보내면 자녀의 제출·검사·점수만 보입니다. 다른 학생은 보이지 않아요.</p>' +
       classes.map(function (c) {
         return '<div class="card manage-card">' +
-          '<div class="assign-top"><span class="classname">' + esc(c) + ' · ' + byClass[c].length + '명</span></div>' +
-          byClass[c].map(function (s) {
+          '<div class="assign-top"><span class="classname">' + esc(c) + ' · ' + (byClass[c] || []).length + '명</span></div>' +
+          ((byClass[c] || []).length ? (byClass[c] || []).map(function (s) {
             return '<div class="linkrow">' +
               '<span class="linkrow-name">' + esc(s.name) + '</span>' +
               '<code class="code">' + esc(s.parent_code) + '</code>' +
               '<button class="icon-btn2" data-action="copy-parent" data-code="' + esc(s.parent_code) + '">링크 복사</button>' +
               '</div>';
-          }).join('') +
+          }).join('') : '<p class="hint" style="margin:8px 0 0">아직 학생이 없어요. 위에서 학생을 추가하면 링크가 생깁니다.</p>') +
           '</div>';
       }).join('') +
 
@@ -697,7 +697,7 @@
           '<button class="icon-btn2 danger" data-action="del-assign" data-id="' + a.id + '">삭제</button>' +
           '</div>';
       }).join('') : emptyBox('📓', '등록된 과제가 없어요.')) + '</div>' +
-      '<p class="hint" style="margin:10px 2px">반은 학생을 추가할 때 만들어집니다. 학생을 지우면 그 학생의 제출·점수도 함께 지워져요.</p>';
+      '<p class="hint" style="margin:10px 2px">반은 위에서 직접 만들고, 학생·과제·공지는 반별로 따로 관리됩니다. 학생을 지우면 그 학생의 제출·점수도 함께 지워져요.</p>';
   }
 
   /* ---------- 학생 ---------- */
