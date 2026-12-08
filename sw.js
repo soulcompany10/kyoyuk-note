@@ -4,9 +4,9 @@ var CACHE = 'kyoyuk-note-v8';
 var ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
-  './vendor/supabase.js',
+  './styles.css?v=8',
+  './app.js?v=8',
+  './vendor/supabase.js?v=8',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
